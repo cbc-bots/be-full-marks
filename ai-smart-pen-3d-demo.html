@@ -1,0 +1,1972 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AI 视觉智能笔 · 3D 交互原型与工程说明</title>
+<style>
+  :root {
+    --bg: #f3f2ee;
+    --panel: #ffffff;
+    --panel-soft: #f8f7f4;
+    --ink: #17191d;
+    --ink-muted: #5b616d;
+    --border: #e2e0d8;
+    --accent: #d9532f;
+    --accent-soft: #fdf0ec;
+    --green: #0f7b5f;
+    --green-soft: #e9f6f1;
+    --blue: #2563eb;
+    --blue-soft: #eef4ff;
+    --amber: #c27803;
+    --amber-soft: #fef6e7;
+    --radius: 10px;
+    --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+    --sans: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 1.5;
+    overflow: hidden;
+  }
+
+  .app {
+    display: grid;
+    grid-template-rows: 52px 1fr;
+    height: 100vh;
+  }
+
+  /* Header */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 18px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    gap: 12px;
+    z-index: 10;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .brand-mark {
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    background: var(--ink);
+    color: #fff;
+    display: grid;
+    place-items: center;
+    font-family: var(--mono);
+    font-weight: 700;
+    font-size: 12px;
+    letter-spacing: -0.5px;
+  }
+  .brand h1 {
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: -0.2px;
+  }
+  .brand .sub {
+    font-size: 11px;
+    color: var(--ink-muted);
+    font-family: var(--mono);
+  }
+
+  .preset-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .pill {
+    border: 1px solid var(--border);
+    background: var(--panel-soft);
+    color: var(--ink);
+    padding: 5px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    font-family: var(--sans);
+  }
+  .pill:hover { border-color: #b7b3a8; background: #fff; }
+  .pill.active {
+    background: var(--ink);
+    color: #fff;
+    border-color: var(--ink);
+  }
+
+  /* Main layout */
+  .main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 410px;
+    min-height: 0;
+  }
+
+  /* 3D Stage */
+  .stage-wrap {
+    position: relative;
+    background: radial-gradient(circle at 46% 42%, #fbfaf7 0%, #efede7 72%, #e6e3da 100%);
+    overflow: hidden;
+    user-select: none;
+  }
+  #canvas3d {
+    width: 100%;
+    height: 100%;
+    display: block;
+    cursor: grab;
+  }
+  #canvas3d:active { cursor: grabbing; }
+
+  .hud-top-left {
+    position: absolute;
+    top: 14px;
+    left: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    pointer-events: none;
+  }
+  .status-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    background: rgba(255, 255, 255, 0.9);
+    backdrop-filter: blur(8px);
+    border: 1px solid var(--border);
+    padding: 6px 11px;
+    border-radius: 8px;
+    font-size: 12px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+    pointer-events: auto;
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--green);
+    flex-shrink: 0;
+  }
+  .dot.busy { background: var(--accent); animation: blink 0.7s infinite; }
+  .dot.warn { background: var(--amber); }
+  @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+  .hud-bottom-left {
+    position: absolute;
+    bottom: 14px;
+    left: 14px;
+    right: 14px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    pointer-events: none;
+  }
+  .stage-controls {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    background: rgba(255,255,255,0.92);
+    backdrop-filter: blur(8px);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 8px 12px;
+    pointer-events: auto;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.05);
+    flex-wrap: wrap;
+  }
+  .mini-slider {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+  }
+  .mini-slider label { color: var(--ink-muted); white-space: nowrap; }
+  .mini-slider input[type="range"] { width: 92px; accent-color: var(--ink); cursor: pointer; }
+  .mini-slider .val { font-family: var(--mono); font-size: 11px; min-width: 38px; text-align: right; font-weight: 600; }
+
+  .toggle-lbl {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    color: var(--ink-muted);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .toggle-lbl input { accent-color: var(--ink); cursor: pointer; }
+
+  .hint-box {
+    background: rgba(23,25,29,0.82);
+    color: #f3f2ee;
+    padding: 6px 10px;
+    border-radius: 7px;
+    font-size: 11px;
+    font-family: var(--mono);
+    pointer-events: auto;
+  }
+
+  /* Sidebar */
+  aside {
+    background: var(--panel);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .section {
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  .sec-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+  }
+  .sec-title {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    color: var(--ink);
+  }
+  .badge {
+    font-family: var(--mono);
+    font-size: 10px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--green-soft);
+    color: var(--green);
+    font-weight: 600;
+  }
+  .badge.warn { background: var(--amber-soft); color: var(--amber); }
+  .badge.blue { background: var(--blue-soft); color: var(--blue); }
+
+  /* Physical button simulator */
+  .btn-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .hw-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 9px 11px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--panel-soft);
+    cursor: pointer;
+    text-align: left;
+    transition: transform 0.08s ease, border-color 0.15s ease, background 0.15s ease;
+    font-family: var(--sans);
+  }
+  .hw-btn:hover { border-color: #a9a59a; background: #fff; }
+  .hw-btn:active { transform: translateY(1px); }
+  .hw-btn.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .hw-btn.primary:hover { background: #c24624; }
+  .hw-btn .b-title { font-size: 12px; font-weight: 700; }
+  .hw-btn .b-sub { font-size: 10px; opacity: 0.82; font-family: var(--mono); }
+
+  .sub-actions {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+  .sm-btn {
+    flex: 1;
+    padding: 5px 8px;
+    font-size: 11px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: #fff;
+    color: var(--ink);
+    cursor: pointer;
+    font-family: var(--sans);
+  }
+  .sm-btn:hover { background: var(--panel-soft); }
+  .sm-btn.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+
+  /* Sample selector */
+  .sample-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+  .sample-row span { font-size: 11px; color: var(--ink-muted); white-space: nowrap; }
+  .sample-row select {
+    flex: 1;
+    font-size: 12px;
+    padding: 5px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: #fff;
+    color: var(--ink);
+    font-family: var(--sans);
+  }
+
+  /* Magnified Pen Inner Screen Mirror */
+  .screen-housing {
+    background: #14161a;
+    border-radius: 10px;
+    padding: 10px 12px 9px;
+    border: 2px solid #2b2f38;
+    box-shadow: inset 0 1px 4px rgba(0,0,0,0.6);
+  }
+  .screen-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 6px;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: #8f96a3;
+  }
+  #screenMirror {
+    width: 100%;
+    height: 108px;
+    display: block;
+    border-radius: 4px;
+    background: #06090d;
+    border: 1px solid #263140;
+    image-rendering: crisp-edges;
+  }
+
+  /* Captured optical preview */
+  .capture-bar {
+    display: grid;
+    grid-template-columns: 98px 1fr;
+    gap: 10px;
+    margin-top: 10px;
+    padding: 8px;
+    background: var(--panel-soft);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    align-items: center;
+  }
+  #camPreview {
+    width: 98px;
+    height: 66px;
+    border-radius: 5px;
+    border: 1px solid #d5d2c8;
+    background: #fff;
+    display: block;
+  }
+  .cap-info { font-size: 11px; color: var(--ink-muted); line-height: 1.45; }
+  .cap-info strong { color: var(--ink); }
+
+  /* Pipeline steps */
+  .pipeline {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 4px;
+    margin-top: 10px;
+  }
+  .step {
+    background: var(--panel-soft);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 4px;
+    text-align: center;
+    font-size: 10px;
+    color: var(--ink-muted);
+    transition: all 0.2s;
+  }
+  .step b { display: block; font-size: 10px; color: var(--ink); font-weight: 600; }
+  .step.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  .step.active b { color: var(--accent); }
+  .step.done { background: var(--green-soft); border-color: #9dd4c3; color: var(--green); }
+  .step.done b { color: var(--green); }
+
+  /* Tabs */
+  .tabs {
+    display: flex;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel-soft);
+    padding: 0 12px;
+    gap: 4px;
+  }
+  .tab {
+    padding: 9px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink-muted);
+    border: none;
+    background: transparent;
+    border-bottom: 2px solid transparent;
+    cursor: pointer;
+    font-family: var(--sans);
+  }
+  .tab.active { color: var(--ink); border-bottom-color: var(--accent); }
+  .tab-body { padding: 12px 16px 18px; }
+  .tab-pane { display: none; }
+  .tab-pane.active { display: block; }
+
+  /* BOM clickable items */
+  .bom-list { display: flex; flex-direction: column; gap: 6px; }
+  .bom-item {
+    display: grid;
+    grid-template-columns: 10px 1fr auto;
+    gap: 9px;
+    align-items: start;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: #fff;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .bom-item:hover { border-color: #9a968b; background: var(--panel-soft); }
+  .bom-item.selected { border-color: var(--accent); background: var(--accent-soft); }
+  .bom-swatch { width: 10px; height: 10px; border-radius: 3px; margin-top: 4px; }
+  .bom-name { font-weight: 700; font-size: 12px; }
+  .bom-desc { font-size: 11px; color: var(--ink-muted); margin-top: 2px; }
+  .bom-tag { font-family: var(--mono); font-size: 10px; color: var(--ink-muted); white-space: nowrap; }
+
+  .spec-card {
+    background: var(--panel-soft);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 11px;
+    margin-bottom: 8px;
+  }
+  .spec-card h4 { font-size: 12px; margin-bottom: 4px; display: flex; justify-content: space-between; }
+  .spec-card p, .spec-card li { font-size: 11.5px; color: var(--ink-muted); }
+  .spec-card ul { padding-left: 16px; margin-top: 4px; }
+  .spec-card code {
+    font-family: var(--mono);
+    font-size: 11px;
+    background: #eceae3;
+    padding: 1px 4px;
+    border-radius: 4px;
+    color: var(--ink);
+  }
+
+  @media (max-width: 960px) {
+    html, body { overflow: auto; }
+    .app { height: auto; }
+    .main { grid-template-columns: 1fr; }
+    .stage-wrap { height: 56vh; min-height: 380px; }
+    aside { border-left: none; border-top: 1px solid var(--border); }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">
+      <div class="brand-mark">AI</div>
+      <div>
+        <h1>AI 视觉智能笔 · 立体结构与工作流演示</h1>
+        <div class="sub">MARK-SIZE ~22mm · OV2640/3660 12cm FIXED-MACRO · 0.96" IPS · 2.4GHz Wi-Fi ↔ 10m PC LLM</div>
+      </div>
+    </div>
+    <div class="preset-bar">
+      <button class="pill active" data-preset="hero">整体视角</button>
+      <button class="pill" data-preset="screen">内侧屏幕特写</button>
+      <button class="pill" data-preset="scene">12cm 拍摄场景</button>
+      <button class="pill" data-preset="exploded">内部结构拆解</button>
+      <button class="pill" data-preset="camera">中段镜头特写</button>
+    </div>
+  </header>
+
+  <div class="main">
+    <!-- Left 3D Stage -->
+    <div class="stage-wrap">
+      <canvas id="canvas3d"></canvas>
+
+      <div class="hud-top-left">
+        <div class="status-chip">
+          <span class="dot" id="statusDot"></span>
+          <span id="statusText">待机（Light-Sleep）· 点击「按键 1」触发拍照与大模型回传演示</span>
+        </div>
+      </div>
+
+      <div class="hud-bottom-left">
+        <div class="stage-controls">
+          <div class="mini-slider">
+            <label for="explodeRange">结构拆解</label>
+            <input id="explodeRange" type="range" min="0" max="100" value="0" />
+            <span class="val" id="explodeVal">0%</span>
+          </div>
+          <div class="mini-slider">
+            <label for="distRange">拍摄距离</label>
+            <input id="distRange" type="range" min="5" max="18" step="0.5" value="12" />
+            <span class="val" id="distVal">12.0cm</span>
+          </div>
+          <label class="toggle-lbl">
+            <input id="chkScene" type="checkbox" checked /> A4 纸与 10m 电脑
+          </label>
+          <label class="toggle-lbl">
+            <input id="chkLabels" type="checkbox" checked /> 3D 标注
+          </label>
+          <label class="toggle-lbl">
+            <input id="chkCoin" type="checkbox" checked /> 一元硬币参照
+          </label>
+          <label class="toggle-lbl">
+            <input id="chkXray" type="checkbox" /> 外壳半透明
+          </label>
+        </div>
+        <div class="hint-box">左键拖拽旋转 · 滚轮缩放 · 快捷键 [1]拍照 [2]滚屏 [3]字号</div>
+      </div>
+    </div>
+
+    <!-- Right Control & Engineering Spec Panel -->
+    <aside>
+      <div class="section">
+        <div class="sec-head">
+          <span class="sec-title">实体按键与端到端交互演示</span>
+          <span class="badge" id="dofBadge">12.0cm · 景深内清晰</span>
+        </div>
+
+        <div class="sample-row">
+          <span>A4 纸示例内容</span>
+          <select id="sampleSelect">
+            <option value="math">例1：高等数学分部积分（印刷+手写）</option>
+            <option value="paper">例2：英文论文段落（摘要翻译）</option>
+            <option value="circuit">例3：RC 滤波电路草图（参数计算）</option>
+          </select>
+        </div>
+
+        <div class="btn-grid">
+          <button class="hw-btn primary" id="btnShoot">
+            <span class="b-title">按键 1 · 拍照并推理</span>
+            <span class="b-sub">触发抓拍 → 10m Wi-Fi → LLM</span>
+          </button>
+          <button class="hw-btn" id="btnScroll">
+            <span class="b-title">按键 2 · 短按向下滚屏</span>
+            <span class="b-sub">移动显存偏移量 · 零延迟</span>
+          </button>
+        </div>
+
+        <div class="sub-actions">
+          <button class="sm-btn" id="btnFont">按键 2 长按：切字号 (中 14px)</button>
+          <button class="sm-btn" id="btnAutoScroll">双击：自动滚屏 关</button>
+        </div>
+
+        <!-- 1:1 Magnified Inner Display Mirror -->
+        <div class="screen-housing">
+          <div class="screen-meta">
+            <span>笔身内侧屏镜像 · 0.96" IPS 160×80</span>
+            <span id="screenMetaRight">字号: 中 · 0%</span>
+          </div>
+          <canvas id="screenMirror" width="320" height="160"></canvas>
+        </div>
+
+        <!-- Optical Capture Preview -->
+        <div class="capture-bar">
+          <canvas id="camPreview" width="196" height="132"></canvas>
+          <div class="cap-info" id="capInfo">
+            <strong>定焦微距锁焦 12cm（无闪光灯）</strong><br />
+            景深区间：<code>9.5–15.5cm</code> · 视野宽约 <code>16.8cm</code><br />
+            1600×1200 下 A4 五号字 ≈ <strong>33px/字</strong>
+          </div>
+        </div>
+
+        <!-- Latency Pipeline -->
+        <div class="pipeline" id="pipeline">
+          <div class="step" data-step="0"><b>1. 唤醒丢帧</b>0.25s</div>
+          <div class="step" data-step="1"><b>2. 抓拍JPEG</b>0.10s</div>
+          <div class="step" data-step="2"><b>3. Wi-Fi传图</b>0.30s</div>
+          <div class="step" data-step="3"><b>4. PC推理排版</b>~2.0s</div>
+          <div class="step" data-step="4"><b>5. 点阵回显</b>0.08s</div>
+        </div>
+      </div>
+
+      <!-- Spec Tabs -->
+      <div class="tabs">
+        <button class="tab active" data-tab="bom">硬件结构 (可点选)</button>
+        <button class="tab" data-tab="optics">光学与供电</button>
+        <button class="tab" data-tab="arch">通信与固件</button>
+      </div>
+
+      <div class="tab-body">
+        <div class="tab-pane active" id="tab-bom">
+          <div class="bom-list" id="bomList">
+            <div class="bom-item" data-part="shell">
+              <div class="bom-swatch" style="background:#d5d3cb;"></div>
+              <div>
+                <div class="bom-name">马克笔尺寸双半壳（3D 打印）</div>
+                <div class="bom-desc">约 145×22×19mm，内侧平切面方便握持直视屏幕，上下扣合带排线槽与按键顶筋。</div>
+              </div>
+              <span class="bom-tag">~¥15</span>
+            </div>
+            <div class="bom-item" data-part="screen">
+              <div class="bom-swatch" style="background:#0f7b5f;"></div>
+              <div>
+                <div class="bom-name">内侧条形屏：0.96" IPS (160×80)</div>
+                <div class="bom-desc">贴合笔身内侧；比 0.91" OLED 多显示 3 倍汉字，亦可兼作低帧率取景预览。</div>
+              </div>
+              <span class="bom-tag">SPI · ¥12</span>
+            </div>
+            <div class="bom-item" data-part="camera">
+              <div class="bom-swatch" style="background:#2b313b;"></div>
+              <div>
+                <div class="bom-name">中段外置镜头：OV2640 / OV3660</div>
+                <div class="bom-desc">65°–75° 标准无畸变镜头，手动调焦至 12cm 后点胶锁死，无需补光灯。</div>
+              </div>
+              <span class="bom-tag">2–3MP · ¥18</span>
+            </div>
+            <div class="bom-item" data-part="mcu">
+              <div class="bom-swatch" style="background:#1c4d3a;"></div>
+              <div>
+                <div class="bom-name">主控：XIAO ESP32S3 Sense</div>
+                <div class="bom-desc">21×17.5mm 拇指大小，自带 2.4GHz Wi-Fi、8MB PSRAM、摄像头接口与锂电充放。</div>
+              </div>
+              <span class="bom-tag">主控 · ¥75</span>
+            </div>
+            <div class="bom-item" data-part="battery">
+              <div class="bom-swatch" style="background:#8a93a1;"></div>
+              <div>
+                <div class="bom-name">条形锂电池 + 470µF 防掉电电容</div>
+                <div class="bom-desc">3.7V 500mAh（如 501240）保证 1C 放电，并联大电容扛住 Wi-Fi 瞬时峰值防重启。</div>
+              </div>
+              <span class="bom-tag">供电 · ¥15</span>
+            </div>
+            <div class="bom-item" data-part="buttons">
+              <div class="bom-swatch" style="background:#d9532f;"></div>
+              <div>
+                <div class="bom-name">双侧按微动开关（按键 1 / 按键 2）</div>
+                <div class="bom-desc">键 1 负责拍照上传与休眠唤醒；键 2 短按滚屏、双击自动滚、长按切字号。</div>
+              </div>
+              <span class="bom-tag">GPIO · ¥2</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="tab-pane" id="tab-optics">
+          <div class="spec-card">
+            <h4>为什么定焦锁在 12cm 而不是 5cm？<span>景深公式</span></h4>
+            <p>按 <code>1/4"</code> 传感器、<code>f=2.5mm</code>、<code>F/2.4</code> 估算：</p>
+            <ul>
+              <li>调焦 <strong>6cm</strong>：清晰景深仅 <code>5.4–6.8cm</code>（1.4cm 宽容度），手一晃就糊。</li>
+              <li>调焦 <strong>12cm</strong>：清晰景深扩大到 <code>9.5–15.5cm</code>（约 6cm 宽容度），覆盖 A4 纸宽约 17cm。</li>
+              <li><code>1600×1200</code> 分辨率下，A4 五号印刷字约 <code>33×33px</code>，手写字约 <code>50×50px</code>，远高于 OCR/视觉模型 18px 下限。</li>
+            </ul>
+          </div>
+          <div class="spec-card">
+            <h4>不装闪光灯的适用边界 <span>正常室内光</span></h4>
+            <ul>
+              <li>办公室 / 教室 / 台灯（300–500 lux）下白纸黑字对比极高，无需补光且避免铜版纸反光过曝。</li>
+              <li>注意避开手和笔身挡住顶灯形成阴影；按快门时稳住约 0.3 秒防拖影。</li>
+            </ul>
+          </div>
+          <div class="spec-card">
+            <h4>防欠压重启（Brownout）与散热</h4>
+            <ul>
+              <li>Wi-Fi 发射 + 摄像头抓拍瞬时电流达 <code>350–450mA</code>，电源脚必须并联 <code>470µF</code> 低 ESR 电容。</li>
+              <li>平时拉高摄像头 <code>PWDN</code> 断电 + ESP32 进 <code>Light-Sleep</code>，避免笔身握持发热。</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="tab-pane" id="tab-arch">
+          <div class="spec-card">
+            <h4>核心简化：PC 端排版渲染 1-bit 位图流</h4>
+            <p>笔端<strong>不存几 MB 中文字库</strong>。PC 端 Python（<code>FastAPI + Pillow</code>）将大模型回复直接按 160px 宽度换行渲染成单色位图流发给笔端，笔端存入 PSRAM 后通过移动读取偏移实现丝滑滚屏。</p>
+            <ul>
+              <li><strong>切字号零等待</strong>：PC 缓存最近一次回复文本，按键 2 长按发 <code>GET /render?size=16</code>，<code>&lt;50ms</code> 重排回传，不重跑大模型。</li>
+            </ul>
+          </div>
+          <div class="spec-card">
+            <h4>固件避坑：唤醒后丢弃前 2–3 帧</h4>
+            <p>摄像头刚从休眠通电时，自动曝光（AEC）与白平衡尚未收敛，前 2 帧常偏黑或偏绿。按下按键 1 后先静默丢弃前 2–3 帧（约 0.25s），再抓拍第 3/4 帧上传。</p>
+          </div>
+          <div class="spec-card">
+            <h4>10m 电脑端推理加速建议</h4>
+            <ul>
+              <li><strong>有 8GB+ 独显</strong>：Ollama 本地跑 <code>Qwen2.5-VL-7B</code>，端到端约 2.5–5 秒。</li>
+              <li><strong>无独显轻薄本</strong>：改用 <code>RapidOCR</code>（CPU 0.3s）+ 轻量文本模型或云端视觉 API，Prompt 强制先输出 60 字以内核心结论。</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // 1. Sample A4 contents & LLM Responses
+  // =========================================================================
+  const SAMPLES = {
+    math: {
+      title: '高等数学 · 分部积分',
+      paperLines: [
+        '高等数学练习题（A4 印刷）',
+        '1. 求不定积分：',
+        '   I = ∫ x · e^x dx',
+        '提示：令 u = x, dv = e^x dx',
+        '2. 计算定积分 ∫[0,1] x·e^x dx'
+      ],
+      response: [
+        '【核心答案】',
+        '1) ∫ x·e^x dx = (x - 1)e^x + C',
+        '2) 定积分 [0→1] 结果 = 1',
+        '──────────',
+        '【分步推导】',
+        '令 u = x，dv = e^x dx，',
+        '则 du = dx，v = e^x。',
+        '代入公式 ∫u dv = uv - ∫v du：',
+        'I = x·e^x - ∫e^x dx',
+        '  = x·e^x - e^x + C',
+        '  = (x - 1)e^x + C。',
+        '代入上下限 x=1 与 x=0：',
+        '(0)·e - (-1)·1 = 1。'
+      ].join('\n')
+    },
+    paper: {
+      title: '英文论文段落翻译',
+      paperLines: [
+        '3.2.1 Scaled Dot-Product Attention',
+        'We compute the dot products of the',
+        'query with all keys, divide each by',
+        'sqrt(d_k), and apply a softmax to',
+        'obtain the weights on the values.'
+      ],
+      response: [
+        '【精炼译文】',
+        '将查询向量 Q 与所有键向量 K 做点积，',
+        '除以 √d_k 进行缩放，再经 Softmax',
+        '得到对应值向量 V 的注意力权重。',
+        '──────────',
+        '【为什么除以 √d_k？】',
+        '维度 d_k 较大时，点积方差增大，',
+        '会把 Softmax 推入梯度极小的饱和区；',
+        '除以 √d_k 可让方差回到 1，稳定训练。'
+      ].join('\n')
+    },
+    circuit: {
+      title: 'RC 低通滤波参数计算',
+      paperLines: [
+        '硬件笔记：音频前端滤波',
+        'R = 10 kΩ,  C = 0.1 µF',
+        '求 -3dB 截止频率 fc = ?',
+        '电源去耦：ESP32-S3 VBAT',
+        '需并联 ≥470µF 防掉电'
+      ],
+      response: [
+        '【计算结果】',
+        '截止频率 fc ≈ 159.2 Hz',
+        '──────────',
+        '【公式与步骤】',
+        'fc = 1 / (2π · R · C)',
+        'R = 10×10³ Ω，C = 0.1×10⁻⁶ F',
+        'R·C = 1×10⁻³ s (1 ms)',
+        'fc = 1 / (6.283 × 0.001) ≈ 159.2 Hz',
+        '【提示】适合低频信号平滑，',
+        '若传人声语音频段建议 C 改 4.7nF。'
+      ].join('\n')
+    }
+  };
+
+  // =========================================================================
+  // 2. Application State
+  // =========================================================================
+  const state = {
+    yaw: -0.58,
+    pitch: 0.36,
+    targetYaw: -0.58,
+    targetPitch: 0.36,
+    zoom: 1.0,
+    targetZoom: 1.0,
+    panY: 0,
+    targetPanY: 0,
+
+    explode: 0,
+    targetExplode: 0,
+    distanceCm: 12.0,
+    showScene: true,
+    showLabels: true,
+    showCoin: true,
+    xrayShell: false,
+    selectedPart: null,
+
+    // Hardware interactive state
+    sampleKey: 'math',
+    fontIdx: 1, // 0:12px, 1:14px, 2:16px
+    scrollY: 0,
+    maxScrollY: 0,
+    autoScroll: false,
+    btn1Press: 0,
+    btn2Press: 0,
+    shutterFlash: 0,
+    busy: false,
+    stage: -1, // -1 idle, 0..4 pipeline
+    wifiPulse: 0,
+    wifiDir: 0, // 1 pen->pc, -1 pc->pen
+    screenPowered: true,
+    screenText: SAMPLES.math.response,
+    screenStatus: 'READY · Wi-Fi OK'
+  };
+
+  const FONT_MODES = [
+    { name: '小 12px', px: 19, lh: 24 },
+    { name: '中 14px', px: 23, lh: 29 },
+    { name: '大 16px', px: 27, lh: 34 }
+  ];
+
+  // =========================================================================
+  // 3. Offscreen 160x80 (2x = 320x160) Screen Renderer (shared by 3D & Mirror)
+  // =========================================================================
+  const screenCanvas = document.createElement('canvas');
+  screenCanvas.width = 320;
+  screenCanvas.height = 160;
+  const sctx = screenCanvas.getContext('2d');
+
+  const mirrorCanvas = document.getElementById('screenMirror');
+  const mctx = mirrorCanvas.getContext('2d');
+
+  // Offscreen RMB 1-Yuan Coin Face Texture (128x128 transparent circle)
+  const coinCanvas = document.createElement('canvas');
+  coinCanvas.width = 128;
+  coinCanvas.height = 128;
+  (() => {
+    const g = coinCanvas.getContext('2d');
+    const cx = 64, cy = 64, r = 61;
+    // Metallic silver-nickel disc
+    const grad = g.createLinearGradient(10, 8, 118, 120);
+    grad.addColorStop(0, '#eef1f6');
+    grad.addColorStop(0.45, '#cfd5df');
+    grad.addColorStop(0.75, '#aeb6c4');
+    grad.addColorStop(1, '#e1e5ec');
+    g.beginPath();
+    g.arc(cx, cy, r, 0, Math.PI * 2);
+    g.fillStyle = grad;
+    g.fill();
+
+    // Raised outer rim & inner beaded ring
+    g.strokeStyle = '#8b94a3';
+    g.lineWidth = 4;
+    g.stroke();
+    g.beginPath();
+    g.arc(cx, cy, r - 8, 0, Math.PI * 2);
+    g.strokeStyle = 'rgba(70,78,92,0.45)';
+    g.lineWidth = 1.5;
+    g.setLineDash([3, 3]);
+    g.stroke();
+    g.setLineDash([]);
+
+    // Top & bottom subtle legends
+    g.fillStyle = '#475060';
+    g.textAlign = 'center';
+    g.font = 'bold 11px "Microsoft YaHei", sans-serif';
+    g.fillText('中国人民银行', cx, 30);
+    g.font = 'bold 10px Consolas, sans-serif';
+    g.fillText('1 YUAN · Ø25mm', cx, 105);
+
+    // Center "1 元" numeral
+    g.fillStyle = '#252b36';
+    g.font = 'bold 42px Georgia, serif';
+    g.fillText('1', cx - 14, 78);
+    g.font = 'bold 26px "Microsoft YaHei", sans-serif';
+    g.fillText('元', cx + 19, 75);
+  })();
+
+  function wrapLines(ctx, text, maxW) {
+    const out = [];
+    for (const para of text.split('\n')) {
+      if (!para) { out.push(''); continue; }
+      let line = '';
+      for (const ch of para) {
+        const test = line + ch;
+        if (ctx.measureText(test).width > maxW && line.length > 0) {
+          out.push(line);
+          line = ch;
+        } else {
+          line = test;
+        }
+      }
+      if (line) out.push(line);
+    }
+    return out;
+  }
+
+  function renderPenScreen() {
+    const W = screenCanvas.width;
+    const H = screenCanvas.height;
+    const fm = FONT_MODES[state.fontIdx];
+
+    // Deep OLED/IPS backdrop
+    sctx.fillStyle = '#070b10';
+    sctx.fillRect(0, 0, W, H);
+
+    // Top tiny status strip (22px)
+    sctx.fillStyle = '#101924';
+    sctx.fillRect(0, 0, W, 24);
+    sctx.fillStyle = state.busy ? '#ff9152' : '#57e3b6';
+    sctx.font = 'bold 13px Consolas, monospace';
+    sctx.fillText(state.busy ? '● ' + state.screenStatus : '● Wi-Fi 10m  ' + fm.name, 8, 16);
+
+    // Battery icon right
+    sctx.strokeStyle = '#7b8fa6';
+    sctx.lineWidth = 1.5;
+    sctx.strokeRect(W - 34, 6, 22, 11);
+    sctx.fillStyle = '#57e3b6';
+    sctx.fillRect(W - 32, 8, 16, 7);
+    sctx.fillRect(W - 11, 9, 2, 5);
+
+    // Text viewport
+    const padX = 10;
+    const topY = 28;
+    const viewH = H - topY - 4;
+    const textW = W - padX * 2 - 8;
+
+    sctx.save();
+    sctx.beginPath();
+    sctx.rect(0, topY, W, viewH);
+    sctx.clip();
+
+    sctx.font = `600 ${fm.px}px "Microsoft YaHei", "PingFang SC", sans-serif`;
+    const lines = wrapLines(sctx, state.screenText, textW);
+    const totalH = lines.length * fm.lh;
+    state.maxScrollY = Math.max(0, totalH - viewH + 8);
+    if (state.scrollY > state.maxScrollY) state.scrollY = state.maxScrollY;
+
+    let y = topY + fm.px - state.scrollY;
+    for (const ln of lines) {
+      if (y > topY - fm.lh && y < H + fm.lh) {
+        if (ln.startsWith('【')) sctx.fillStyle = '#6cf0c2';
+        else if (ln.startsWith('──')) sctx.fillStyle = '#33465a';
+        else sctx.fillStyle = '#eef4fb';
+        sctx.fillText(ln, padX, y);
+      }
+      y += fm.lh;
+    }
+    sctx.restore();
+
+    // Right scrollbar
+    if (state.maxScrollY > 0) {
+      const trackH = viewH - 6;
+      const thumbH = Math.max(16, (viewH / Math.max(viewH, totalH)) * trackH);
+      const ratio = state.scrollY / state.maxScrollY;
+      sctx.fillStyle = '#1b2634';
+      sctx.fillRect(W - 6, topY + 2, 3, trackH);
+      sctx.fillStyle = '#57e3b6';
+      sctx.fillRect(W - 6, topY + 2 + ratio * (trackH - thumbH), 3, thumbH);
+    }
+
+    // Subtle scanline sheen
+    sctx.fillStyle = 'rgba(255,255,255,0.03)';
+    for (let sy = 0; sy < H; sy += 4) sctx.fillRect(0, sy, W, 1);
+
+    // Sync to right-side 1:1 mirror
+    mctx.clearRect(0, 0, mirrorCanvas.width, mirrorCanvas.height);
+    mctx.drawImage(screenCanvas, 0, 0);
+
+    const pct = state.maxScrollY > 0 ? Math.round((state.scrollY / state.maxScrollY) * 100) : 100;
+    document.getElementById('screenMetaRight').textContent = `字号: ${fm.name} · 进度 ${pct}%`;
+  }
+
+  // =========================================================================
+  // 4. Optical Capture Preview (shows real focus blur vs 9.5-15.5cm DoF)
+  // =========================================================================
+  const camCanvas = document.getElementById('camPreview');
+  const cctx = camCanvas.getContext('2d');
+
+  function getOpticalBlurPx(distCm) {
+    // Focused at 12.0cm; sharp zone 9.5..15.5cm
+    if (distCm >= 9.5 && distCm <= 15.5) return 0;
+    if (distCm < 9.5) return Math.min(4.2, (9.5 - distCm) * 0.85);
+    return Math.min(3.0, (distCm - 15.5) * 0.75);
+  }
+
+  function renderCamPreview() {
+    const W = camCanvas.width;
+    const H = camCanvas.height;
+    const sample = SAMPLES[state.sampleKey];
+    const blur = getOpticalBlurPx(state.distanceCm);
+    const scale = 12.0 / state.distanceCm; // closer = bigger text
+
+    cctx.save();
+    cctx.fillStyle = '#faf9f5';
+    cctx.fillRect(0, 0, W, H);
+
+    // Paper grid subtle texture
+    cctx.strokeStyle = '#eceae2';
+    cctx.lineWidth = 1;
+    for (let y = 18; y < H; y += 22) {
+      cctx.beginPath(); cctx.moveTo(8, y); cctx.lineTo(W - 8, y); cctx.stroke();
+    }
+
+    if (blur > 0.05) cctx.filter = `blur(${blur.toFixed(1)}px)`;
+    cctx.translate(W / 2, H / 2);
+    cctx.scale(scale, scale);
+    cctx.fillStyle = '#1e2229';
+    cctx.font = 'bold 10px "Microsoft YaHei", Consolas, sans-serif';
+    cctx.textAlign = 'left';
+    const startY = -((sample.paperLines.length - 1) * 15) / 2 + 3;
+    sample.paperLines.forEach((ln, i) => {
+      cctx.fillText(ln, -86, startY + i * 15);
+    });
+    cctx.restore();
+
+    // Frame corner brackets
+    cctx.strokeStyle = blur === 0 ? '#0f7b5f' : '#c27803';
+    cctx.lineWidth = 2;
+    const b = 10;
+    cctx.beginPath();
+    cctx.moveTo(6, 6 + b); cctx.lineTo(6, 6); cctx.lineTo(6 + b, 6);
+    cctx.moveTo(W - 6 - b, 6); cctx.lineTo(W - 6, 6); cctx.lineTo(W - 6, 6 + b);
+    cctx.moveTo(6, H - 6 - b); cctx.lineTo(6, H - 6); cctx.lineTo(6 + b, H - 6);
+    cctx.moveTo(W - 6 - b, H - 6); cctx.lineTo(W - 6, H - 6); cctx.lineTo(W - 6, H - 6 - b);
+    cctx.stroke();
+
+    // Update DoF badge & optical readout
+    const fovW = (2 * state.distanceCm * Math.tan(35 * Math.PI / 180)).toFixed(1);
+    const pxPerChar = Math.round((1600 / (parseFloat(fovW) * 10)) * 3.5);
+    const badge = document.getElementById('dofBadge');
+    const capInfo = document.getElementById('capInfo');
+
+    if (blur === 0) {
+      badge.className = 'badge';
+      badge.textContent = `${state.distanceCm.toFixed(1)}cm · 景深内清晰`;
+      capInfo.innerHTML =
+        `<strong>清晰对焦中（12cm 锁焦 · 无闪光灯）</strong><br>` +
+        `视野宽约 <code>${fovW}cm</code> · A4 五号字 ≈ <strong>${pxPerChar}px</strong><br>` +
+        `景深区间 <code>9.5–15.5cm</code>，OCR/视觉模型可稳定识别`;
+    } else if (state.distanceCm < 9.5) {
+      badge.className = 'badge warn';
+      badge.textContent = `${state.distanceCm.toFixed(1)}cm · 过近失焦`;
+      capInfo.innerHTML =
+        `<strong style="color:#c27803">偏近失焦（小于 9.5cm 景深下限）</strong><br>` +
+        `字迹边缘虚化，建议抬高笔身至 <code>10–14cm</code> 区间`;
+    } else {
+      badge.className = 'badge warn';
+      badge.textContent = `${state.distanceCm.toFixed(1)}cm · 偏远微虚`;
+      capInfo.innerHTML =
+        `<strong style="color:#c27803">略超远端景深（> 15.5cm）</strong><br>` +
+        `视野宽 <code>${fovW}cm</code>，五号字缩至 <strong>${pxPerChar}px</strong>，建议靠近至 ~12cm`;
+    }
+  }
+
+  // =========================================================================
+  // 5. Lightweight Zero-Dependency 3D Software Renderer (Triangles + Phong + Screen Texture)
+  // =========================================================================
+  const canvas3d = document.getElementById('canvas3d');
+  const ctx = canvas3d.getContext('2d');
+
+  // Vector helpers
+  const vSub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const vCross = (a, b) => [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0]
+  ];
+  const vDot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const vNorm = (a) => {
+    const l = Math.hypot(a[0], a[1], a[2]) || 1;
+    return [a[0] / l, a[1] / l, a[2] / l];
+  };
+
+  function hexToRgb(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+
+  function shadeColor(hex, normal, viewDir, specPower = 18, specAmt = 0.25, highlight = false) {
+    const [r, g, b] = hexToRgb(hex);
+    const L1 = vNorm([0.55, 0.82, 0.58]); // key light
+    const L2 = vNorm([-0.7, 0.35, -0.45]); // rim fill
+    const n = vNorm(normal);
+    const d1 = Math.max(0, vDot(n, L1));
+    const d2 = Math.max(0, vDot(n, L2));
+
+    // Blinn-Phong specular
+    const H = vNorm([L1[0] + viewDir[0], L1[1] + viewDir[1], L1[2] + viewDir[2]]);
+    const sp = Math.pow(Math.max(0, vDot(n, H)), specPower) * specAmt * 255;
+
+    let lum = 0.34 + d1 * 0.62 + d2 * 0.18;
+    if (highlight) lum += 0.22;
+    let rr = Math.min(255, Math.round(r * lum + sp + (highlight ? 35 : 0)));
+    let gg = Math.min(255, Math.round(g * lum + sp + (highlight ? 12 : 0)));
+    let bb = Math.min(255, Math.round(b * lum + sp));
+    return `rgb(${rr},${gg},${bb})`;
+  }
+
+  // Geometry builders (all faces output as { pts: [v0,v1,v2,(v3)], color, alpha, stroke, part, spec })
+  function addBox(faces, cx, cy, cz, sx, sy, sz, color, opts = {}) {
+    const hx = sx / 2, hy = sy / 2, hz = sz / 2;
+    const v = [
+      [cx - hx, cy - hy, cz - hz], [cx + hx, cy - hy, cz - hz],
+      [cx + hx, cy + hy, cz - hz], [cx - hx, cy + hy, cz - hz],
+      [cx - hx, cy - hy, cz + hz], [cx + hx, cy - hy, cz + hz],
+      [cx + hx, cy + hy, cz + hz], [cx - hx, cy + hy, cz + hz]
+    ];
+    // Outward CCW winding
+    const quads = [
+      [v[4], v[5], v[6], v[7]], // +Z front (inner screen side)
+      [v[1], v[0], v[3], v[2]], // -Z back
+      [v[3], v[7], v[6], v[2]], // +Y top
+      [v[0], v[1], v[5], v[4]], // -Y bottom
+      [v[5], v[1], v[2], v[6]], // +X right
+      [v[0], v[4], v[7], v[3]]  // -X left
+    ];
+    for (const q of quads) {
+      faces.push({
+        pts: q,
+        color,
+        alpha: opts.alpha ?? 1,
+        stroke: opts.stroke ?? null,
+        part: opts.part ?? null,
+        spec: opts.spec ?? 0.22,
+        doubleSided: opts.doubleSided ?? false
+      });
+    }
+  }
+
+  // Cylinder along X, Y, or Z axis
+  function addCylinder(faces, cx, cy, cz, r1, r2, len, segs, axis, color, opts = {}) {
+    const half = len / 2;
+    const ring1 = [];
+    const ring2 = [];
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      if (axis === 'x') {
+        ring1.push([cx - half, cy + ca * r1, cz + sa * r1]);
+        ring2.push([cx + half, cy + ca * r2, cz + sa * r2]);
+      } else if (axis === 'y') {
+        ring1.push([cx + ca * r1, cy - half, cz + sa * r1]);
+        ring2.push([cx + ca * r2, cy + half, cz + sa * r2]);
+      } else {
+        ring1.push([cx + ca * r1, cy + sa * r1, cz - half]);
+        ring2.push([cx + ca * r2, cy + sa * r2, cz + half]);
+      }
+    }
+    for (let i = 0; i < segs; i++) {
+      const j = (i + 1) % segs;
+      const quad = axis === 'y'
+        ? [ring1[j], ring1[i], ring2[i], ring2[j]]
+        : [ring1[i], ring1[j], ring2[j], ring2[i]];
+      faces.push({
+        pts: quad,
+        color,
+        alpha: opts.alpha ?? 1,
+        stroke: opts.stroke ?? null,
+        part: opts.part ?? null,
+        spec: opts.spec ?? 0.3
+      });
+    }
+    if (opts.cap1 !== false && r1 > 0.2) {
+      const pts = axis === 'y' ? [...ring1] : [...ring1].reverse();
+      faces.push({ pts, color: opts.capColor || color, alpha: opts.alpha ?? 1, part: opts.part ?? null, spec: 0.18 });
+    }
+    if (opts.cap2 !== false && r2 > 0.2) {
+      const pts = axis === 'y' ? [...ring2].reverse() : [...ring2];
+      faces.push({ pts, color: opts.capColor || color, alpha: opts.alpha ?? 1, part: opts.part ?? null, spec: 0.18 });
+    }
+  }
+
+  // Draw an affine-mapped image onto a triangle (u0,v0)->p0, (u1,v1)->p1, (u2,v2)->p2
+  function drawTexturedTriangle(img, p0, p1, p2, u0, v0, u1, v1, u2, v2) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(p0[0], p0[1]);
+    ctx.lineTo(p1[0], p1[1]);
+    ctx.lineTo(p2[0], p2[1]);
+    ctx.closePath();
+    ctx.clip();
+
+    const det = u0 * (v1 - v2) + u1 * (v2 - v0) + u2 * (v0 - v1);
+    if (Math.abs(det) < 1e-6) { ctx.restore(); return; }
+    const a = (p0[0] * (v1 - v2) + p1[0] * (v2 - v0) + p2[0] * (v0 - v1)) / det;
+    const c = (p0[0] * (u2 - u1) + p1[0] * (u0 - u2) + p2[0] * (u1 - u0)) / det;
+    const e = (p0[0] * (u1 * v2 - u2 * v1) + p1[0] * (u2 * v0 - u0 * v2) + p2[0] * (u0 * v1 - u1 * v0)) / det;
+
+    const b = (p0[1] * (v1 - v2) + p1[1] * (v2 - v0) + p2[1] * (v0 - v1)) / det;
+    const d = (p0[1] * (u2 - u1) + p1[1] * (u0 - u2) + p2[1] * (u1 - u0)) / det;
+    const f = (p0[1] * (u1 * v2 - u2 * v1) + p1[1] * (u2 * v0 - u0 * v2) + p2[1] * (u0 * v1 - u1 * v0)) / det;
+
+    ctx.transform(a, b, c, d, e, f);
+    ctx.drawImage(img, 0, 0);
+    ctx.restore();
+  }
+
+  // Camera transform: world (mm-scale) -> camera space -> screen 2D
+  function makeCamera(W, H) {
+    const cy = Math.cos(state.yaw), sy = Math.sin(state.yaw);
+    const cp = Math.cos(state.pitch), sp = Math.sin(state.pitch);
+    const camDist = 340 / state.zoom;
+    const fovScale = Math.min(W, H) * 1.05;
+
+    function toCam(p) {
+      // Shift vertically so scene + pen sit centered
+      const x = p[0];
+      const y = p[1] - state.panY;
+      const z = p[2];
+      // Rotate Y (yaw)
+      const x1 = x * cy - z * sy;
+      const z1 = x * sy + z * cy;
+      // Rotate X (pitch)
+      const y2 = y * cp - z1 * sp;
+      const z2 = y * sp + z1 * cp;
+      return [x1, y2, z2 - camDist];
+    }
+
+    function project(p) {
+      const c = toCam(p);
+      const depth = -c[2];
+      if (depth < 10) return null;
+      const s = fovScale / depth;
+      return [W * 0.5 + c[0] * s, H * 0.46 - c[1] * s, depth, c];
+    }
+
+    // View direction in world space (from origin toward camera)
+    const viewWorld = vNorm([sy * cp, sp, cy * cp]);
+    return { toCam, project, viewWorld };
+  }
+
+  // Build full 3D scene geometry (1 unit = 1 mm!)
+  function buildScene(tSec) {
+    const faces = [];
+    const labels = [];
+    const ex = state.explode; // 0..1
+    const shellAlpha = state.xrayShell ? 0.28 : (ex > 0.05 ? 0.88 : 1.0);
+    const b1Offset = state.btn1Press * 1.8;
+    const b2Offset = state.btn2Press * 1.8;
+
+    // Exploded offsets (mm)
+    const topY = ex * 26;
+    const botY = -ex * 24;
+    const scrZ = ex * 26;
+    const pcbY = ex * 6;
+    const batY = -ex * 7;
+    const camY = -ex * 12;
+
+    // --- 1. Marker-Sized Pen Shell (145mm long, 22mm wide Z, 19mm tall Y) ---
+    // Upper clamshell body
+    addBox(faces, 2, 4.8 + topY, 0, 118, 9.4, 21.5, '#e5e3dc', {
+      alpha: shellAlpha, stroke: 'rgba(23,25,29,0.16)', part: 'shell', spec: 0.25
+    });
+    // Lower clamshell body
+    addBox(faces, 2, -4.8 + botY, 0, 118, 9.4, 21.5, '#d3d0c7', {
+      alpha: shellAlpha, stroke: 'rgba(23,25,29,0.16)', part: 'shell', spec: 0.22
+    });
+    // Front tapered marker nose + felt nib (-X end)
+    addCylinder(faces, -66, 0, 0, 4.5, 9.8, 19, 14, 'x', '#2b2f38', { part: 'shell', spec: 0.35 });
+    addCylinder(faces, -78, 0, 0, 1.5, 3.2, 8, 12, 'x', '#17191d', { part: 'shell', spec: 0.15 });
+    // Rear end cap + USB-C port (+X end)
+    addBox(faces, 63.5, 0, 0, 6, 18.2, 20.6, '#2b2f38', { part: 'shell', stroke: 'rgba(0,0,0,0.2)' });
+    addBox(faces, 66.8, 0, 0, 1.4, 3.4, 9.2, '#0d0f12', { part: 'shell' });
+
+    // Grip matte band near front
+    addBox(faces, -42, 0 + topY * 0.2, 0, 18, 19.4, 22.0, '#2c313b', {
+      alpha: shellAlpha, part: 'shell', stroke: 'rgba(0,0,0,0.2)'
+    });
+
+    // --- 2. Inner Side Display (0.96" IPS 160x80 on +Z inner face) ---
+    const scrX = -10;
+    const scrZPos = 11.1 + scrZ;
+    // Bezel housing
+    addBox(faces, scrX, 0.5, scrZPos - 0.6, 36, 15.6, 2.2, '#16191f', {
+      part: 'screen', stroke: 'rgba(255,255,255,0.08)', spec: 0.45
+    });
+    // Live screen textured quad (32mm x 13.5mm) on +Z face
+    const sw = 15.6, sh = 6.7;
+    const szFace = scrZPos + 0.65;
+    faces.push({
+      pts: [
+        [scrX - sw, 0.5 + sh, szFace], // TL
+        [scrX + sw, 0.5 + sh, szFace], // TR
+        [scrX + sw, 0.5 - sh, szFace], // BR
+        [scrX - sw, 0.5 - sh, szFace]  // BL
+      ],
+      isScreen: true,
+      part: 'screen'
+    });
+    // FPC ribbon from screen to PCB (visible in explode/xray)
+    if (ex > 0.05 || state.xrayShell) {
+      addBox(faces, scrX + 19, 0.5, scrZPos * 0.55, 7, 6, 0.6, '#d97724', { part: 'screen' });
+    }
+
+    // --- 3. Mid-Barrel External Fixed-Focus Macro Camera (-Y outer-mid) ---
+    const camX = -4;
+    const camBaseY = -11.5 + camY;
+    // External camera pod mounted outside the mid-barrel
+    addBox(faces, camX, camBaseY, -1.5, 16, 7.5, 15, '#252931', {
+      part: 'camera', stroke: 'rgba(255,255,255,0.1)', spec: 0.35
+    });
+    // Aluminum lens barrel facing downward (-Y)
+    addCylinder(faces, camX, camBaseY - 5.2, -1.5, 5.2, 5.6, 4.4, 16, 'y', '#3b424f', {
+      part: 'camera', spec: 0.55
+    });
+    // Multi-coated optical lens glass
+    addCylinder(faces, camX, camBaseY - 7.5, -1.5, 3.6, 3.6, 0.8, 14, 'y',
+      state.shutterFlash > 0.1 ? '#7dd3fc' : '#1b3b5a',
+      { part: 'camera', spec: 0.9 }
+    );
+    // Camera FPC ribbon going up to mainboard
+    if (ex > 0.05 || state.xrayShell) {
+      addBox(faces, camX + 4, camBaseY + 6, -1.5, 4, 12, 0.6, '#d97724', { part: 'camera' });
+    }
+
+    // --- 4. Internal Electronics (XIAO ESP32-S3 + 500mAh LiPo + 470uF Cap) ---
+    if (ex > 0.03 || state.xrayShell) {
+      // XIAO ESP32-S3 Sense PCB (21x17.5mm scaled nicely inside)
+      addBox(faces, 14, 1.5 + pcbY, 0, 26, 2.2, 16.5, '#194d38', {
+        part: 'mcu', stroke: 'rgba(255,255,255,0.12)'
+      });
+      // Metallic RF Shield on ESP32-S3
+      addBox(faces, 12, 3.6 + pcbY, 0, 12, 2.4, 10.5, '#b8bec7', {
+        part: 'mcu', spec: 0.7
+      });
+      // Ceramic Wi-Fi antenna bar
+      addBox(faces, 24.5, 3.2 + pcbY, 0, 3.2, 1.8, 8.5, '#d9532f', { part: 'mcu' });
+
+      // 3.7V 500mAh Strip LiPo Battery (50 x 12 x 6mm)
+      addBox(faces, 36, -2.5 + batY, 0, 48, 5.8, 12.5, '#9ea7b4', {
+        part: 'battery', stroke: 'rgba(23,25,29,0.22)', spec: 0.6
+      });
+      // Yellow Kapton tape on battery terminal
+      addBox(faces, 13.5, -2.5 + batY, 0, 4, 6.0, 12.6, '#d69e2e', { part: 'battery' });
+      // 470uF Anti-Brownout Electrolytic Capacitor
+      addCylinder(faces, -2, -2.5 + batY, -4, 3.0, 3.0, 7.5, 12, 'x', '#1e3a5f', {
+        part: 'battery', capColor: '#cbd5e1', spec: 0.55
+      });
+    }
+
+    // --- 5. Two Side Tactile Buttons (Top ridge +Y, accessible by thumb/index) ---
+    // Button 1 (Orange - Shoot)
+    addBox(faces, -20, 10.2 + topY - b1Offset, 2.5, 10, 3.4, 6.2, '#d9532f', {
+      part: 'buttons', stroke: 'rgba(0,0,0,0.2)', spec: 0.35
+    });
+    // Button 2 (Dark Slate - Scroll & Font size)
+    addBox(faces, -3, 10.2 + topY - b2Offset, 2.5, 12, 3.4, 6.2, '#2d333d', {
+      part: 'buttons', stroke: 'rgba(0,0,0,0.25)', spec: 0.35
+    });
+
+    // --- 5.5 RMB 1-Yuan Coin Size Reference (Exact 1:1 mm: Ø25.0mm × 1.85mm) ---
+    if (state.showCoin) {
+      const coinX = -104, coinY = 0, coinZ = 4;
+      const coinR = 12.5, coinT = 1.85;
+      addCylinder(faces, coinX, coinY, coinZ, coinR, coinR, coinT, 28, 'z', '#bcc3ce', {
+        capColor: '#cfd5df', spec: 0.78
+      });
+      // Front (+Z) coin face textured quad
+      const qzF = coinZ + coinT / 2 + 0.18;
+      faces.push({
+        pts: [
+          [coinX - coinR, coinY + coinR, qzF],
+          [coinX + coinR, coinY + coinR, qzF],
+          [coinX + coinR, coinY - coinR, qzF],
+          [coinX - coinR, coinY - coinR, qzF]
+        ],
+        isCoinFace: true,
+        frontSide: true
+      });
+      // Back (-Z) coin face textured quad
+      const qzB = coinZ - coinT / 2 - 0.18;
+      faces.push({
+        pts: [
+          [coinX + coinR, coinY + coinR, qzB],
+          [coinX - coinR, coinY + coinR, qzB],
+          [coinX - coinR, coinY - coinR, qzB],
+          [coinX + coinR, coinY - coinR, qzB]
+        ],
+        isCoinFace: true,
+        frontSide: true
+      });
+      if (state.showLabels) {
+        labels.push({
+          pos: [coinX, coinY - coinR - 8, coinZ],
+          text: '一元硬币参照 (Ø25mm · 笔宽22mm)',
+          color: '#475569'
+        });
+      }
+    }
+
+    // --- 6. Scene Elements: A4 Paper at `distanceCm` + Optical Cone + 10m PC Node ---
+    const lensY = camBaseY - 7.8;
+    const paperY = lensY - state.distanceCm * 10; // 1cm = 10mm (scaled 0.72x visually to keep both visible)
+    const visPaperY = lensY - (state.distanceCm * 6.2); // compressed vertical scale so 5-18cm fits viewport cleanly
+
+    if (state.showScene) {
+      // A4 sheet underneath
+      const pw = 155, pd = 112;
+      const py = visPaperY;
+      addBox(faces, -6, py - 1, -2, pw, 1.4, pd, '#ffffff', {
+        stroke: 'rgba(23,25,29,0.2)', spec: 0.08
+      });
+
+      // Printed text bars on A4 paper
+      for (let i = 0; i < 6; i++) {
+        const lineW = (i === 0 ? 74 : (i % 2 === 0 ? 116 : 96));
+        addBox(faces, -6 - (116 - lineW) / 2, py + 0.1, -34 + i * 13, lineW, 0.4, 2.6, i === 0 ? '#17191d' : '#646b77');
+      }
+
+      // Optical FOV Frustum (70° cone from lens to A4 paper)
+      const halfSpan = Math.tan(35 * Math.PI / 180) * (state.distanceCm * 5.2);
+      const halfSpanZ = halfSpan * 0.72;
+      const apex = [camX, lensY, -1.5];
+      const c0 = [camX - halfSpan, py + 0.5, -1.5 - halfSpanZ];
+      const c1 = [camX + halfSpan, py + 0.5, -1.5 - halfSpanZ];
+      const c2 = [camX + halfSpan, py + 0.5, -1.5 + halfSpanZ];
+      const c3 = [camX - halfSpan, py + 0.5, -1.5 + halfSpanZ];
+      const inFocus = state.distanceCm >= 9.5 && state.distanceCm <= 15.5;
+      const coneCol = state.shutterFlash > 0.1 ? '#38bdf8' : (inFocus ? '#0f7b5f' : '#d97706');
+      const coneAlpha = state.shutterFlash > 0.1 ? 0.34 : 0.13;
+
+      [[apex, c0, c1], [apex, c1, c2], [apex, c2, c3], [apex, c3, c0]].forEach(tri => {
+        faces.push({ pts: tri, color: coneCol, alpha: coneAlpha, doubleSided: true, unlit: true });
+      });
+      // Projected capture frame on A4 paper
+      faces.push({
+        pts: [c0, c1, c2, c3],
+        color: coneCol,
+        alpha: state.shutterFlash > 0.1 ? 0.36 : 0.16,
+        stroke: coneCol,
+        doubleSided: true,
+        unlit: true
+      });
+
+      // Optimal DoF green guide band (9.5–15.5cm marker ring around paper height)
+      const dofNearY = lensY - 9.5 * 6.2;
+      const dofFarY = lensY - 15.5 * 6.2;
+      const rMid = Math.tan(35 * Math.PI / 180) * (12.0 * 5.2);
+      // 10m Remote PC Node (floating stylized mini workstation to the right)
+      const pcX = 128, pcY = 18, pcZ = -18;
+      // Monitor base + stand + display
+      addBox(faces, pcX, pcY - 16, pcZ, 26, 2.2, 18, '#3b424f', { stroke: 'rgba(0,0,0,0.2)' });
+      addBox(faces, pcX, pcY - 9, pcZ - 2, 6, 12, 4, '#4b5563');
+      addBox(faces, pcX, pcY + 6, pcZ, 44, 28, 3.6, '#1f242c', { stroke: 'rgba(255,255,255,0.1)' });
+      addBox(faces, pcX, pcY + 6, pcZ + 2.0, 40, 24, 0.4, state.stage === 3 ? '#1e3a8a' : '#0f172a', { unlit: true });
+
+      labels.push({
+        pos: [pcX, pcY + 25, pcZ],
+        text: '10m 外电脑 · 本地视觉大模型 + 1-bit 排版',
+        color: '#2563eb'
+      });
+      labels.push({
+        pos: [camX - halfSpan - 6, py + 4, -1.5],
+        text: `A4 纸 (${state.distanceCm.toFixed(1)}cm · ${inFocus ? '景深内' : '失焦'})`,
+        color: inFocus ? '#0f7b5f' : '#c27803'
+      });
+
+      // Store extra metadata for 2D overlay wireless waves & DoF bracket
+      faces._meta = {
+        penAntenna: [40, 5, 0],
+        pcNode: [pcX - 22, pcY + 6, pcZ],
+        dofTop: [camX + rMid + 12, dofNearY, -1.5],
+        dofBot: [camX + rMid + 12, dofFarY, -1.5],
+        lensPos: apex,
+        paperCenter: [camX, py + 0.5, -1.5]
+      };
+    }
+
+    // Component 3D Callout Labels (spaced to avoid default-view overlap)
+    if (state.showLabels) {
+      labels.push(
+        { pos: [scrX - 2, -13, scrZPos + 5], text: '内侧条形屏 (0.96" IPS)', color: '#0f7b5f', part: 'screen' },
+        { pos: [camX - 18, camBaseY - 12, -12], text: '中段外置镜头 (12cm定焦)', color: '#17191d', part: 'camera' },
+        { pos: [-30, 21 + topY, 3], text: '按键1: 拍照', color: '#d9532f', part: 'buttons' },
+        { pos: [6, 22 + topY, 3], text: '按键2: 滚屏/字号', color: '#374151', part: 'buttons' }
+      );
+      if (ex > 0.25 || state.xrayShell) {
+        labels.push(
+          { pos: [14, 13 + pcbY, 0], text: 'XIAO ESP32-S3 (Wi-Fi)', color: '#194d38', part: 'mcu' },
+          { pos: [42, -15 + batY, -4], text: '500mAh 锂电 + 470µF电容', color: '#4b5563', part: 'battery' }
+        );
+      }
+    }
+
+    return { faces, labels, meta: faces._meta || null };
+  }
+
+  function render3D(now) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = canvas3d.getBoundingClientRect();
+    const W = Math.max(300, Math.round(rect.width));
+    const H = Math.max(260, Math.round(rect.height));
+    if (canvas3d.width !== W * dpr || canvas3d.height !== H * dpr) {
+      canvas3d.width = W * dpr;
+      canvas3d.height = H * dpr;
+    }
+
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, W, H);
+
+    // Subtle engineering dot grid background
+    ctx.fillStyle = 'rgba(23,25,29,0.055)';
+    for (let gx = 20; gx < W; gx += 28) {
+      for (let gy = 20; gy < H; gy += 28) {
+        ctx.fillRect(gx, gy, 1.5, 1.5);
+      }
+    }
+
+    // Smooth interpolations
+    state.yaw += (state.targetYaw - state.yaw) * 0.14;
+    state.pitch += (state.targetPitch - state.pitch) * 0.14;
+    state.zoom += (state.targetZoom - state.zoom) * 0.14;
+    state.panY += (state.targetPanY - state.panY) * 0.14;
+    state.explode += (state.targetExplode - state.explode) * 0.14;
+    state.btn1Press *= 0.84;
+    state.btn2Press *= 0.84;
+    state.shutterFlash *= 0.86;
+
+    if (state.autoScroll && state.maxScrollY > 0 && !state.busy) {
+      state.scrollY += 0.55;
+      if (state.scrollY >= state.maxScrollY) state.scrollY = 0;
+      renderPenScreen();
+    }
+
+    const cam = makeCamera(W, H);
+    const { faces, labels, meta } = buildScene(now * 0.001);
+
+    // Project & depth-sort faces
+    const drawList = [];
+    for (const f of faces) {
+      const proj = [];
+      let valid = true;
+      let avgDepth = 0;
+      for (const p of f.pts) {
+        const pr = cam.project(p);
+        if (!pr) { valid = false; break; }
+        proj.push(pr);
+        avgDepth += pr[2];
+      }
+      if (!valid) continue;
+      avgDepth /= proj.length;
+
+      // World normal & backface culling
+      const e1 = vSub(f.pts[1], f.pts[0]);
+      const e2 = vSub(f.pts[2], f.pts[0]);
+      const normal = vNorm(vCross(e1, e2));
+
+      // Screen-space signed area for backface culling
+      const sx1 = proj[1][0] - proj[0][0], sy1 = proj[1][1] - proj[0][1];
+      const sx2 = proj[2][0] - proj[0][0], sy2 = proj[2][1] - proj[0][1];
+      const area = sx1 * sy2 - sy1 * sx2;
+      // Note: canvas Y is down, so front-facing CCW in world projects to negative area.
+      // Textured quads (screen & coin faces) use [TL, TR, BR, BL] for UV mapping, so their front face has positive area.
+      const isTextured = f.isScreen || f.isCoinFace;
+      if (!f.doubleSided && !isTextured && f.alpha >= 0.99 && area > 0) continue;
+      if (isTextured && area < 0) continue;
+
+      drawList.push({ f, proj, avgDepth, normal });
+    }
+
+    // Painter's sort: far to near
+    drawList.sort((a, b) => b.avgDepth - a.avgDepth);
+
+    for (const item of drawList) {
+      const { f, proj, normal } = item;
+      if (f.isScreen) {
+        // Draw live 320x160 pen display onto 3D quad via 2 affine triangles
+        const SW = screenCanvas.width, SH = screenCanvas.height;
+        drawTexturedTriangle(screenCanvas, proj[0], proj[1], proj[2], 0, 0, SW, 0, SW, SH);
+        drawTexturedTriangle(screenCanvas, proj[0], proj[2], proj[3], 0, 0, SW, SH, 0, SH);
+        ctx.strokeStyle = 'rgba(87,227,182,0.45)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(proj[0][0], proj[0][1]);
+        for (let i = 1; i < proj.length; i++) ctx.lineTo(proj[i][0], proj[i][1]);
+        ctx.closePath();
+        ctx.stroke();
+        continue;
+      }
+
+      if (f.isCoinFace) {
+        const CW = coinCanvas.width, CH = coinCanvas.height;
+        drawTexturedTriangle(coinCanvas, proj[0], proj[1], proj[2], 0, 0, CW, 0, CW, CH);
+        drawTexturedTriangle(coinCanvas, proj[0], proj[2], proj[3], 0, 0, CW, CH, 0, CH);
+        continue;
+      }
+
+      const isHl = state.selectedPart && f.part === state.selectedPart;
+      ctx.save();
+      ctx.globalAlpha = isHl ? Math.max(f.alpha, 0.92) : f.alpha;
+      ctx.fillStyle = f.unlit
+        ? f.color
+        : shadeColor(f.color, normal, cam.viewWorld, 20, f.spec ?? 0.22, isHl);
+
+      ctx.beginPath();
+      ctx.moveTo(proj[0][0], proj[0][1]);
+      for (let i = 1; i < proj.length; i++) ctx.lineTo(proj[i][0], proj[i][1]);
+      ctx.closePath();
+      ctx.fill();
+
+      if (f.stroke || isHl) {
+        ctx.strokeStyle = isHl ? '#d9532f' : f.stroke;
+        ctx.lineWidth = isHl ? 1.4 : 0.8;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Draw wireless link & animated packets + DoF bracket in 2D overlay
+    if (meta) {
+      const pA = cam.project(meta.penAntenna);
+      const pB = cam.project(meta.pcNode);
+      if (pA && pB) {
+        const mx = (pA[0] + pB[0]) * 0.5;
+        const my = Math.min(pA[1], pB[1]) - 36;
+        ctx.save();
+        ctx.setLineDash([5, 5]);
+        ctx.strokeStyle = state.wifiDir === 1 ? '#d9532f' : (state.wifiDir === -1 ? '#0f7b5f' : 'rgba(37,99,235,0.45)');
+        ctx.lineWidth = state.wifiDir !== 0 ? 2.4 : 1.4;
+        ctx.beginPath();
+        ctx.moveTo(pA[0], pA[1]);
+        ctx.quadraticCurveTo(mx, my, pB[0], pB[1]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Animated data packets along curve
+        const phase = (now * 0.0022) % 1;
+        const count = state.wifiDir !== 0 ? 3 : 1;
+        for (let k = 0; k < count; k++) {
+          let u = (phase + k / count) % 1;
+          if (state.wifiDir === -1) u = 1 - u;
+          const inv = 1 - u;
+          const qx = inv * inv * pA[0] + 2 * inv * u * mx + u * u * pB[0];
+          const qy = inv * inv * pA[1] + 2 * inv * u * my + u * u * pB[1];
+          ctx.fillStyle = state.wifiDir === 1 ? '#d9532f' : (state.wifiDir === -1 ? '#0f7b5f' : '#2563eb');
+          ctx.beginPath();
+          ctx.arc(qx, qy, state.wifiDir !== 0 ? 4.5 : 3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Midpoint Wi-Fi pill
+        const tag = state.wifiDir === 1
+          ? '↑ 上传 JPEG (110KB)'
+          : (state.wifiDir === -1 ? '↓ 回传 1-bit 位图流' : '2.4GHz Wi-Fi · ~10m');
+        ctx.font = '600 11px Consolas, "Microsoft YaHei", sans-serif';
+        const tw = ctx.measureText(tag).width + 14;
+        ctx.fillStyle = 'rgba(255,255,255,0.92)';
+        ctx.strokeStyle = state.wifiDir === 1 ? '#d9532f' : (state.wifiDir === -1 ? '#0f7b5f' : '#cbd5e1');
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(mx - tw / 2, my - 10, tw, 20, 10);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = state.wifiDir === 1 ? '#d9532f' : (state.wifiDir === -1 ? '#0f7b5f' : '#2563eb');
+        ctx.textAlign = 'center';
+        ctx.fillText(tag, mx, my + 4);
+        ctx.restore();
+      }
+
+      // Optimal DoF vertical green bracket (9.5–15.5cm)
+      const dTop = cam.project(meta.dofTop);
+      const dBot = cam.project(meta.dofBot);
+      if (dTop && dBot) {
+        ctx.save();
+        ctx.strokeStyle = '#0f7b5f';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(dTop[0] - 4, dTop[1]); ctx.lineTo(dTop[0] + 2, dTop[1]);
+        ctx.lineTo(dBot[0] + 2, dBot[1]); ctx.lineTo(dBot[0] - 4, dBot[1]);
+        ctx.stroke();
+        ctx.font = '600 10px Consolas, "Microsoft YaHei", sans-serif';
+        ctx.fillStyle = '#0f7b5f';
+        ctx.fillText('9.5–15.5cm 清晰景深', dTop[0] + 7, (dTop[1] + dBot[1]) * 0.5 + 3);
+        ctx.restore();
+      }
+    }
+
+    // Draw 3D Callout Labels
+    ctx.font = '600 11px "Microsoft YaHei", sans-serif';
+    for (const lb of labels) {
+      const pr = cam.project(lb.pos);
+      if (!pr) continue;
+      const hl = state.selectedPart && lb.part === state.selectedPart;
+      const x = pr[0], y = pr[1];
+      const pad = 6;
+      const tw = ctx.measureText(lb.text).width + pad * 2;
+      ctx.save();
+      ctx.fillStyle = hl ? '#d9532f' : 'rgba(255,255,255,0.92)';
+      ctx.strokeStyle = hl ? '#d9532f' : 'rgba(23,25,29,0.18)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(x - tw / 2, y - 10, tw, 20, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = hl ? '#fff' : lb.color;
+      ctx.textAlign = 'center';
+      ctx.fillText(lb.text, x, y + 4);
+      ctx.restore();
+    }
+
+    ctx.restore();
+    requestAnimationFrame(render3D);
+  }
+
+  // =========================================================================
+  // 6. Camera Presets & Orbit Controls
+  // =========================================================================
+  const PRESETS = {
+    hero:     { yaw: -0.56, pitch: 0.34, zoom: 1.02, panY: -12, explode: 0,   scene: true  },
+    screen:   { yaw: -0.08, pitch: 0.12, zoom: 2.05, panY: 2,   explode: 0,   scene: false },
+    scene:    { yaw: -0.42, pitch: 0.22, zoom: 0.88, panY: -28, explode: 0,   scene: true  },
+    exploded: { yaw: -0.62, pitch: 0.38, zoom: 1.32, panY: 0,   explode: 0.9, scene: false },
+    camera:   { yaw: -0.82, pitch: -0.26, zoom: 1.85, panY: -8, explode: 0,   scene: true  }
+  };
+
+  function applyPreset(name) {
+    const p = PRESETS[name];
+    if (!p) return;
+    state.targetYaw = p.yaw;
+    state.targetPitch = p.pitch;
+    state.targetZoom = p.zoom;
+    state.targetPanY = p.panY;
+    state.targetExplode = p.explode;
+    state.showScene = p.scene;
+    document.getElementById('explodeRange').value = Math.round(p.explode * 100);
+    document.getElementById('explodeVal').textContent = Math.round(p.explode * 100) + '%';
+    document.getElementById('chkScene').checked = p.scene;
+    document.querySelectorAll('.preset-bar .pill').forEach(b => {
+      b.classList.toggle('active', b.dataset.preset === name);
+    });
+  }
+
+  document.querySelectorAll('.preset-bar .pill').forEach(btn => {
+    btn.addEventListener('click', () => applyPreset(btn.dataset.preset));
+  });
+
+  // Pointer drag orbit + wheel zoom
+  let dragging = false, lastX = 0, lastY = 0;
+  canvas3d.addEventListener('pointerdown', e => {
+    dragging = true;
+    lastX = e.clientX; lastY = e.clientY;
+    canvas3d.setPointerCapture(e.pointerId);
+  });
+  canvas3d.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    const dx = e.clientX - lastX;
+    const dy = e.clientY - lastY;
+    lastX = e.clientX; lastY = e.clientY;
+    state.targetYaw += dx * 0.008;
+    state.targetPitch = Math.max(-1.25, Math.min(1.25, state.targetPitch + dy * 0.008));
+  });
+  canvas3d.addEventListener('pointerup', () => { dragging = false; });
+  canvas3d.addEventListener('wheel', e => {
+    e.preventDefault();
+    state.targetZoom = Math.max(0.65, Math.min(2.6, state.targetZoom * (e.deltaY > 0 ? 0.92 : 1.08)));
+  }, { passive: false });
+
+  // =========================================================================
+  // 7. Interactive Hardware Actions (Shoot / Scroll / Font Size)
+  // =========================================================================
+  function setPipelineStep(idx) {
+    state.stage = idx;
+    document.querySelectorAll('#pipeline .step').forEach(el => {
+      const s = Number(el.dataset.step);
+      el.classList.toggle('active', s === idx);
+      el.classList.toggle('done', idx >= 0 && s < idx);
+    });
+  }
+
+  function setStatus(text, mode = 'ok') {
+    document.getElementById('statusText').textContent = text;
+    const dot = document.getElementById('statusDot');
+    dot.className = 'dot' + (mode === 'busy' ? ' busy' : (mode === 'warn' ? ' warn' : ''));
+  }
+
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  async function triggerShoot() {
+    if (state.busy) return;
+    state.busy = true;
+    state.btn1Press = 1;
+    state.autoScroll = false;
+    document.getElementById('btnAutoScroll').classList.remove('active');
+    document.getElementById('btnAutoScroll').textContent = '双击：自动滚屏 关';
+
+    const sample = SAMPLES[state.sampleKey];
+    const blur = getOpticalBlurPx(state.distanceCm);
+
+    // Step 0: Wake & discard 2 warmup frames
+    setPipelineStep(0);
+    state.screenStatus = '唤醒镜头 · 稳曝丢帧';
+    state.screenText = '正在唤醒 OV2640...\n自动丢弃前 2 帧等待曝光稳定...';
+    state.scrollY = 0;
+    renderPenScreen();
+    setStatus('步骤 1/5：按键 1 触发，唤醒摄像头并丢弃前 2 帧等自动曝光收敛...', 'busy');
+    await sleep(380);
+
+    // Step 1: Capture JPEG
+    setPipelineStep(1);
+    state.shutterFlash = 1.0;
+    state.screenStatus = '抓拍 1600×1200';
+    state.screenText = `已抓拍 A4 画面 (${state.distanceCm.toFixed(1)}cm)\nJPEG 压缩完成：112 KB`;
+    renderPenScreen();
+    setStatus('步骤 2/5：定焦微距镜头完成 1600×1200 JPEG 抓拍（112KB）', 'busy');
+    await sleep(320);
+
+    // Step 2: Wi-Fi upload to 10m PC
+    setPipelineStep(2);
+    state.wifiDir = 1;
+    state.screenStatus = 'Wi-Fi 上传 10m...';
+    state.screenText = 'HTTP POST → 192.168.x.x:8000/ask\n正在传至 10m 外电脑...';
+    renderPenScreen();
+    setStatus('步骤 3/5：经 2.4GHz Wi-Fi 上传图片至 10 米外电脑...', 'busy');
+    await sleep(580);
+
+    // Step 3: PC Vision LLM + Pillow 1-bit rendering
+    setPipelineStep(3);
+    state.wifiDir = 0;
+    state.screenStatus = 'PC 大模型推理中';
+    state.screenText = '电脑端视觉大模型分析中...\n完成后按 160px 宽度渲染位图...';
+    renderPenScreen();
+    setStatus('步骤 4/5：电脑端视觉大模型解析中，并由 Pillow 渲染 1-bit 点阵图...', 'busy');
+    await sleep(950);
+
+    // Step 4: Return 1-bit bitmap to pen
+    setPipelineStep(4);
+    state.wifiDir = -1;
+    setStatus('步骤 5/5：1-bit 点阵位图流回传笔端 PSRAM，内侧屏同步点亮！', 'busy');
+    await sleep(380);
+
+    // Finish
+    state.wifiDir = 0;
+    state.busy = false;
+    state.scrollY = 0;
+    if (blur > 0.5) {
+      state.screenText =
+        `【对焦提醒：当前 ${state.distanceCm.toFixed(1)}cm 失焦】\n` +
+        `图像模糊可能影响小字识别，\n建议调整至 9.5–15.5cm 重拍。\n──────────\n` +
+        sample.response;
+      setStatus(`完成（但 ${state.distanceCm.toFixed(1)}cm 超出 9.5–15.5cm 景深，建议调回 ~12cm）`, 'warn');
+    } else {
+      state.screenText = sample.response;
+      setStatus(`完成！内容已显示在笔身内侧屏，可按「按键 2」滚屏或切换字号`, 'ok');
+    }
+    state.screenStatus = 'READY';
+    document.querySelectorAll('#pipeline .step').forEach(el => {
+      el.classList.remove('active');
+      el.classList.add('done');
+    });
+    renderPenScreen();
+  }
+
+  function triggerScroll() {
+    state.btn2Press = 1;
+    if (state.maxScrollY <= 0) return;
+    if (state.scrollY >= state.maxScrollY - 2) {
+      state.scrollY = 0;
+    } else {
+      state.scrollY = Math.min(state.maxScrollY, state.scrollY + 52);
+    }
+    renderPenScreen();
+    setStatus('按键 2 短按：本地平滑滚屏（仅移动 PSRAM 显存指针，无网络延迟）', 'ok');
+  }
+
+  async function triggerFontToggle() {
+    if (state.busy) return;
+    state.btn2Press = 1;
+    state.fontIdx = (state.fontIdx + 1) % FONT_MODES.length;
+    const fm = FONT_MODES[state.fontIdx];
+    document.getElementById('btnFont').textContent = `按键 2 长按：切字号 (${fm.name})`;
+    state.wifiDir = -1;
+    setStatus(`按键 2 长按：向电脑缓存请求重排 ${fm.name} 点阵（<50ms，不重跑大模型）`, 'busy');
+    await sleep(220);
+    state.wifiDir = 0;
+    state.scrollY = 0;
+    renderPenScreen();
+    setStatus(`字号已切换为 ${fm.name}（电脑端 Pillow 缓存重排完成）`, 'ok');
+  }
+
+  // Wire UI controls
+  document.getElementById('btnShoot').addEventListener('click', triggerShoot);
+  document.getElementById('btnScroll').addEventListener('click', triggerScroll);
+  document.getElementById('btnFont').addEventListener('click', triggerFontToggle);
+  document.getElementById('btnAutoScroll').addEventListener('click', e => {
+    state.autoScroll = !state.autoScroll;
+    state.btn2Press = 1;
+    e.target.classList.toggle('active', state.autoScroll);
+    e.target.textContent = state.autoScroll ? '双击：自动滚屏 开' : '双击：自动滚屏 关';
+  });
+
+  document.getElementById('sampleSelect').addEventListener('change', e => {
+    state.sampleKey = e.target.value;
+    renderCamPreview();
+    state.screenText = SAMPLES[state.sampleKey].response;
+    state.scrollY = 0;
+    renderPenScreen();
+  });
+
+  document.getElementById('explodeRange').addEventListener('input', e => {
+    const v = Number(e.target.value);
+    state.targetExplode = v / 100;
+    document.getElementById('explodeVal').textContent = v + '%';
+  });
+
+  document.getElementById('distRange').addEventListener('input', e => {
+    state.distanceCm = Number(e.target.value);
+    document.getElementById('distVal').textContent = state.distanceCm.toFixed(1) + 'cm';
+    renderCamPreview();
+  });
+
+  document.getElementById('chkScene').addEventListener('change', e => { state.showScene = e.target.checked; });
+  document.getElementById('chkLabels').addEventListener('change', e => { state.showLabels = e.target.checked; });
+  document.getElementById('chkCoin').addEventListener('change', e => { state.showCoin = e.target.checked; });
+  document.getElementById('chkXray').addEventListener('change', e => { state.xrayShell = e.target.checked; });
+
+  // Tabs
+  document.querySelectorAll('.tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+      tab.classList.add('active');
+      document.getElementById('tab-' + tab.dataset.tab).classList.add('active');
+    });
+  });
+
+  // BOM part highlight + auto-reveal internal parts
+  document.querySelectorAll('.bom-item').forEach(item => {
+    item.addEventListener('click', () => {
+      const part = item.dataset.part;
+      const same = state.selectedPart === part;
+      state.selectedPart = same ? null : part;
+      document.querySelectorAll('.bom-item').forEach(el => {
+        el.classList.toggle('selected', !same && el === item);
+      });
+      if (!same && (part === 'mcu' || part === 'battery')) {
+        state.targetExplode = Math.max(state.targetExplode, 0.75);
+        document.getElementById('explodeRange').value = Math.round(state.targetExplode * 100);
+        document.getElementById('explodeVal').textContent = Math.round(state.targetExplode * 100) + '%';
+      }
+      if (!same && part === 'screen') applyPreset('screen');
+      if (!same && part === 'camera') applyPreset('camera');
+    });
+  });
+
+  // Keyboard shortcuts
+  window.addEventListener('keydown', e => {
+    if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') return;
+    if (e.key === '1') triggerShoot();
+    else if (e.key === '2') triggerScroll();
+    else if (e.key === '3') triggerFontToggle();
+  });
+
+  // Init
+  renderPenScreen();
+  renderCamPreview();
+  applyPreset('hero');
+  requestAnimationFrame(render3D);
+})();
+</script>
+</body>
+</html>
