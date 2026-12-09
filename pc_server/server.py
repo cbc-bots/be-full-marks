@@ -1,15 +1,24 @@
-"""PC-side Vision LLM + 1-bit bitmap renderer for the AI Smart Pen.
+"""AI Smart Pen V2 HTTP Server (runs on Android Termux or PC, zero cloud server needed).
 
-Run (mock mode, no GPU/API key needed):
+Features:
+- Async OpenAI-compatible Vision API client (cloud Qwen-VL / Gemini / GPT-4o or local Ollama)
+- Multi-question full-page compact index prompt ([1] [2] [3], up to 4000px PENB 1-bit bitmap)
+- Auto image orientation rotation (0/90/180/270 deg) for fixed pen barrel camera mount
+- Crisp non-antialiased 1-bit pixel-font rendering (default 16px; 12/14/16px cached re-render <50ms)
+
+Run (mock mode, offline):
     MOCK_MODE=1 uvicorn server:app --host 0.0.0.0 --port 8000
 
-Run (local Ollama Qwen2.5-VL):
-    VLM_BASE_URL=http://127.0.0.1:11434/v1 VLM_MODEL=qwen2.5vl:7b uvicorn server:app --host 0.0.0.0 --port 8000
+Run (Android Termux + Cloud Vision API):
+    VLM_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1 \
+    VLM_API_KEY=sk-xxx VLM_MODEL=qwen-vl-max \
+    uvicorn server:app --host 0.0.0.0 --port 8000
 """
 
 from __future__ import annotations
 
 import base64
+import io
 import os
 import struct
 import time
@@ -20,43 +29,48 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import Response
 from PIL import Image, ImageDraw, ImageFont
 
-# Target inner display resolution (0.96" IPS 160x80)
 SCREEN_W = 160
-MAGIC = b"PENB"  # 4B magic + uint16 width + uint16 height + row-major 1-bit packed pixels
+MAX_BITMAP_H = 4000  # V2: supports ~200 lines of multi-question full-page answers
+MAGIC = b"PENB"      # 4B magic + uint16 width + uint16 height + row-major 1-bit packed pixels
 
 VLM_BASE_URL = os.getenv("VLM_BASE_URL", "http://127.0.0.1:11434/v1").rstrip("/")
 VLM_API_KEY = os.getenv("VLM_API_KEY", "ollama")
 VLM_MODEL = os.getenv("VLM_MODEL", "qwen2.5vl:7b")
 MOCK_MODE = os.getenv("MOCK_MODE", "0") == "1"
+DEFAULT_ROTATE_DEG = int(os.getenv("CAPTURE_ROTATE_DEG", "0"))
 SAVE_DEBUG_DIR = os.getenv("SAVE_DEBUG_DIR", "")
 
 SYSTEM_PROMPT = (
-    "你是微型笔载屏助手。屏幕很小（160×80），请严格遵守：\n"
-    "1. 第一行直接给核心结论/答案（<=50字）；\n"
-    "2. 空一行后再给精简步骤或要点（总字数<=180字）；\n"
-    "3. 使用纯文本，不要 Markdown 粗体/标题符号。"
+    "你是微型条形屏学习助手。画面可能包含多道题，请按从上到下、从左到右顺序一次性给出全部完整题目的解答：\n"
+    "1. 每题以 [1] [2] [3] 开头，第一行直接给最终答案 + 括号内一句核心思路（<=35字）；\n"
+    "2. 禁用 Markdown 标题/粗体、复杂 LaTeX（如 \\frac）和宽表格，公式一律写成纯文本（如 x^2、sqrt(x)、∫[0,1]）；\n"
+    "3. 若某题被切边不完整，标注“[缺题略过]”不要瞎猜。"
 )
 
+# Prefer crisp bitmap/pixel CJK TTF fonts if bundled in ./fonts, then system fallbacks
 FONT_CANDIDATES = [
-    r"C:\Windows\Fonts\msyh.ttc",
-    r"C:\Windows\Fonts\simhei.ttf",
+    str(Path(__file__).parent / "fonts" / "BoutiqueBitmap9x9_1.9.ttf"),
+    str(Path(__file__).parent / "fonts" / "ChillBitmap_16px.ttf"),
+    str(Path(__file__).parent / "fonts" / "unifont.otf"),
     r"C:\Windows\Fonts\simsun.ttc",
+    r"C:\Windows\Fonts\msyh.ttc",
+    "/system/fonts/NotoSansCJK-Regular.ttc",  # Android / Termux
+    "/data/data/com.termux/files/usr/share/fonts/TTF/unifont.ttf",
     "/System/Library/Fonts/PingFang.ttc",
     "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-    "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
 ]
 
-app = FastAPI(title="AI Smart Pen PC Server")
+app = FastAPI(title="AI Smart Pen V2 Server")
 
-# shortcut: in-memory single-user cache; replace with per-device dict if supporting multiple pens
+# shortcut: in-memory single-user cache; persist to SQLite if adding a full mobile history UI
 _cache: dict[str, object] = {
-    "text": "待机就绪：按下按键 1 拍摄 A4 纸内容。",
+    "text": "V2 就绪：按住按键 1 屏幕实时取景，松手拍摄全页多题。",
     "updated_at": 0.0,
     "last_latency_ms": 0,
 }
 
 
-def load_cjk_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+def load_pixel_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     custom = os.getenv("PEN_FONT_PATH", "")
     paths = ([custom] if custom else []) + FONT_CANDIDATES
     for p in paths:
@@ -87,52 +101,60 @@ def wrap_text(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFont, m
     return lines or ["(空内容)"]
 
 
-def render_1bit_bitmap(text: str, font_size: int = 14, width: int = SCREEN_W) -> bytes:
-    """Render UTF-8 text into a packed 1-bit monochrome bitmap with PENB header."""
+def render_1bit_bitmap(text: str, font_size: int = 16, width: int = SCREEN_W) -> bytes:
+    """Render UTF-8 text into crisp non-antialiased 1-bit monochrome PENB bitmap."""
     font_size = max(10, min(20, int(font_size)))
-    font = load_cjk_font(font_size)
-    pad_x, pad_y = 4, 4
-    line_gap = 3
-    line_h = font_size + line_gap
+    font = load_pixel_font(font_size)
+    pad_x, pad_y = 3, 3
+    line_h = font_size + 2
+    usable_w = width - pad_x * 2 - 3  # reserve right 2px for firmware scroll progress bar
 
     probe = Image.new("1", (width, 16), 0)
-    lines = wrap_text(ImageDraw.Draw(probe), text, font, width - pad_x * 2)
+    probe_draw = ImageDraw.Draw(probe)
+    probe_draw.fontmode = "1"
+    lines = wrap_text(probe_draw, text, font, usable_w)
 
-    height = max(80, pad_y * 2 + len(lines) * line_h)
-    # Cap max vertical strip height to ~1280px (~25 KB) to fit comfortably in PSRAM & fast transfer
-    height = min(height, 1280)
+    height = min(MAX_BITMAP_H, max(80, pad_y * 2 + len(lines) * line_h))
+    mono = Image.new("1", (width, height), 0)
+    draw = ImageDraw.Draw(mono)
+    draw.fontmode = "1"  # Disable grayscale antialiasing for razor-sharp 1-bit strokes
 
-    img = Image.new("L", (width, height), 0)
-    draw = ImageDraw.Draw(img)
     y = pad_y
     for ln in lines:
         if y + font_size > height:
             break
-        draw.text((pad_x, y), ln, fill=255, font=font)
+        draw.text((pad_x, y), ln, fill=1, font=font)
         y += line_h
 
-    # Pack 1-bit MSB-first per row (row_bytes = ceil(width / 8))
-    mono = img.point(lambda v: 1 if v >= 120 else 0, mode="1")
-    raw_pixels = mono.tobytes()
     header = struct.pack("<4sHH", MAGIC, width, height)
-    return header + raw_pixels
+    return header + mono.tobytes()
 
 
-def call_vision_llm(jpeg_bytes: bytes, prompt: str) -> str:
+def maybe_rotate_jpeg(jpeg_bytes: bytes, deg: int) -> bytes:
+    deg = deg % 360
+    if deg not in (90, 180, 270):
+        return jpeg_bytes
+    img = Image.open(io.BytesIO(jpeg_bytes))
+    rotated = img.rotate(-deg, expand=True)
+    buf = io.BytesIO()
+    rotated.save(buf, format="JPEG", quality=88)
+    return buf.getvalue()
+
+
+async def call_vision_llm(jpeg_bytes: bytes, prompt: str) -> str:
     if MOCK_MODE:
         return (
-            "【模拟结果】已收到清晰图像（"
-            f"{len(jpeg_bytes) // 1024}KB）。\n\n"
-            "1. 答案：(x - 1)e^x + C\n"
-            "2. 令 u=x, dv=e^x dx，按分部积分公式展开即可。\n"
-            "提示：设置 MOCK_MODE=0 并配置 Ollama/API 即可切换真模型。"
+            f"[1] (x-1)e^x + C (分部积分 u=x, dv=e^x dx; 收图 {len(jpeg_bytes) // 1024}KB)\n\n"
+            "[2] S_10 = 100 (等差数列 a1=1, a10=19, S=10*20/2)\n\n"
+            "[3] P = 1/6 (36种等可能组合中点数和为7共6种)\n\n"
+            "提示: 当前为 MOCK_MODE，配置 VLM_BASE_URL 与 VLM_API_KEY 即接入真模型。"
         )
 
     b64 = base64.b64encode(jpeg_bytes).decode("ascii")
     payload = {
         "model": VLM_MODEL,
         "temperature": 0.2,
-        "max_tokens": 300,
+        "max_tokens": 1000,
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
             {
@@ -145,8 +167,8 @@ def call_vision_llm(jpeg_bytes: bytes, prompt: str) -> str:
         ],
     }
     headers = {"Authorization": f"Bearer {VLM_API_KEY}"}
-    with httpx.Client(timeout=45.0) as client:
-        resp = client.post(f"{VLM_BASE_URL}/chat/completions", json=payload, headers=headers)
+    async with httpx.AsyncClient(timeout=45.0) as client:
+        resp = await client.post(f"{VLM_BASE_URL}/chat/completions", json=payload, headers=headers)
         resp.raise_for_status()
         data = resp.json()
     return data["choices"][0]["message"]["content"].strip()
@@ -156,6 +178,7 @@ def call_vision_llm(jpeg_bytes: bytes, prompt: str) -> str:
 def health() -> dict[str, object]:
     return {
         "ok": True,
+        "version": "v2",
         "mock_mode": MOCK_MODE,
         "model": VLM_MODEL,
         "cached_chars": len(str(_cache["text"])),
@@ -166,12 +189,15 @@ def health() -> dict[str, object]:
 @app.post("/capture")
 async def capture(
     request: Request,
-    font_size: int = Query(14, ge=10, le=20),
-    prompt: str = Query("请识别画面中的主要文字或题目，并给出简洁解答。"),
+    font_size: int = Query(16, ge=10, le=20),
+    rotate: int = Query(DEFAULT_ROTATE_DEG),
+    prompt: str = Query("请按从上到下顺序识别画面中的全部完整题目，并按格式给出答案与简短思路。"),
 ) -> Response:
     jpeg_bytes = await request.body()
     if len(jpeg_bytes) < 512 or not jpeg_bytes.startswith(b"\xff\xd8"):
         raise HTTPException(status_code=400, detail="Expected valid JPEG payload")
+
+    jpeg_bytes = maybe_rotate_jpeg(jpeg_bytes, rotate)
 
     if SAVE_DEBUG_DIR:
         out_dir = Path(SAVE_DEBUG_DIR)
@@ -180,9 +206,9 @@ async def capture(
 
     t0 = time.perf_counter()
     try:
-        answer = call_vision_llm(jpeg_bytes, prompt)
+        answer = await call_vision_llm(jpeg_bytes, prompt)
     except Exception as exc:  # noqa: BLE001
-        answer = f"模型调用失败：{type(exc).__name__}\n请检查电脑端服务与模型配置。"
+        answer = f"模型调用失败：{type(exc).__name__}\n请检查手机热点网络与 API 配置。"
     elapsed_ms = int((time.perf_counter() - t0) * 1000)
 
     _cache["text"] = answer
@@ -198,8 +224,8 @@ async def capture(
 
 
 @app.get("/render")
-def render_cached(font_size: int = Query(14, ge=10, le=20)) -> Response:
-    """Re-render cached last LLM text at a new font size (<50ms, no LLM rerun)."""
+def render_cached(font_size: int = Query(16, ge=10, le=20)) -> Response:
+    """Re-render cached last multi-question text at a new pixel font size (<50ms)."""
     blob = render_1bit_bitmap(str(_cache["text"]), font_size=font_size)
     return Response(content=blob, media_type="application/octet-stream")
 
