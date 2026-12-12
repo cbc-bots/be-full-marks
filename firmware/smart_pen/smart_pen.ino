@@ -1,13 +1,20 @@
 /*
- * AI Smart Pen V2 Firmware
- * Hardware: Seeed XIAO ESP32S3 Sense + Long-FPC Focusable OV3660 + Narrow 0.96" IPS 160x80 (ST7735S)
- * Power: External 5V Power Pod (10cm 22-24AWG silicone cable -> SS14 -> XIAO 5V + 100uF)
+ * AI Smart Pen V3 Firmware
+ * Hardware: Seeed XIAO ESP32S3 Sense + OV5640 AF (5MP VCM, 8.5x8.5x7mm) + Narrow 0.96" IPS 160x80
+ * Power: Sleeve 3.7V 1200mAh (603450) -> TP4056 -> Switch -> JST-PH 2.0 -> 25cm 24AWG -> XIAO BAT+/BAT- (+470uF)
+ *
+ * Key V3 Improvements:
+ * - No slow viewfinder mode switching (stays in PIXFORMAT_JPEG, instant AF capture)
+ * - Copies JPEG to PSRAM & puts OV5640 VCM/sensor into <5mA soft standby BEFORE HTTP upload
+ * - Line-aligned paging: 3 * (font_size + 2) prevents slicing the top line in half
+ * - L1 standby drops CPU to 80MHz + LCD SLPIN + Modem-Sleep; L2 cleanly stops Wi-Fi & holds GPIO pullups
  *
  * Arduino IDE Settings:
  *   Board: "XIAO_ESP32S3"   |   PSRAM: "OPI PSRAM"
- * Required Libraries:
+ * Libraries:
  *   - Adafruit GFX Library
  *   - Adafruit ST7735 and ST7789 Library
+ *   - (Optional for OV5640 VCM firmware blob) ESP32_OV5640_AF
  */
 
 #include <Arduino.h>
@@ -23,7 +30,15 @@
 #include <Adafruit_ST7735.h>
 #include "config.h"
 
-// Seeed XIAO ESP32S3 Sense built-in B2B camera pinout (no hardware PWDN pin)
+#if ENABLE_OV5640_AF && __has_include(<ESP32_OV5640_AF.h>)
+  #include <ESP32_OV5640_AF.h>
+  #define HAS_OV5640_AF_LIB 1
+  static OV5640 g_ov5640Af;
+#else
+  #define HAS_OV5640_AF_LIB 0
+#endif
+
+// Seeed XIAO ESP32S3 Sense B2B camera pinout (Pin 24 provides AF_VCC 2.8V)
 #define PWDN_GPIO_NUM   -1
 #define RESET_GPIO_NUM  -1
 #define XCLK_GPIO_NUM   10
@@ -52,8 +67,10 @@ static bool     g_autoScroll = false;
 
 static const uint8_t FONT_SIZES[3] = {12, 14, 16};
 static uint8_t g_fontIdx = DEFAULT_FONT_IDX;
+static bool    g_use5MP = false;  // false=UXGA (1600x1200, fast), true=QSXGA (2592x1944, 5MP dense text)
 
 static bool g_camInited = false;
+static bool g_afLoaded = false;
 static bool g_standbyL1 = false;
 static unsigned long g_lastActivityMs = 0;
 static unsigned long g_lastAutoStepMs = 0;
@@ -89,7 +106,11 @@ void showStatus(const char* line1, const char* line2 = nullptr) {
   }
 }
 
-// Render 1-bit PENB bitmap viewport + right-edge 2px scroll progress bar (V2)
+// V3: Line-aligned scroll step = 3 * (font_size + 2) to keep ~1 full line overlap with zero half-cut lines
+inline int32_t currentScrollStepPx() {
+  return (int32_t)(3 * (FONT_SIZES[g_fontIdx] + 2));
+}
+
 void drawBitmapViewport() {
   if (!g_bitmap || g_bmpW != SCREEN_W || g_bmpH == 0) return;
 
@@ -118,7 +139,6 @@ void drawBitmapViewport() {
         g_lineBuf[x] = on ? ST77XX_WHITE : ST77XX_BLACK;
       }
     }
-    // Rightmost 2px scroll progress indicator
     uint16_t barCol = (y >= thumbTop && y < thumbBot) ? ST77XX_GREEN : 0x2104;
     g_lineBuf[SCREEN_W - 2] = barCol;
     g_lineBuf[SCREEN_W - 1] = barCol;
@@ -146,20 +166,31 @@ bool parsePenbPayload(const uint8_t* data, size_t len) {
   return true;
 }
 
-// V2: OV3660 software standby via I2C reg 0x3008 bit6 (<5mA without hardware PWDN pin)
+// V3: Release OV5640 VCM coil (0x3022=0x08) and put OV5640/OV3660 into <5mA soft standby (0x3008 bit6)
 void setCameraStandby(bool standby) {
   sensor_t* s = esp_camera_sensor_get();
   if (!s) return;
-  if (s->id.PID == OV3660_PID) {
-    s->set_reg(s, 0x3008, 0x40, standby ? 0x40 : 0x00);
-    if (!standby) delay(40);
+  if (standby) {
+#if ENABLE_OV5640_AF
+    if (s->id.PID == OV5640_PID) {
+      s->set_reg(s, 0x3022, 0xFF, 0x08);  // Release VCM voice-coil motor so it stops drawing ~100mA
+    }
+#endif
+    if (s->id.PID == OV5640_PID || s->id.PID == OV3660_PID) {
+      s->set_reg(s, 0x3008, 0x40, 0x40);  // Software standby (<5mA)
+    }
+  } else {
+    if (s->id.PID == OV5640_PID || s->id.PID == OV3660_PID) {
+      s->set_reg(s, 0x3008, 0x40, 0x00);  // Active mode
+      delay(40);
+    }
   }
 }
 
-bool initCameraMode(pixformat_t fmt, framesize_t fsize, int quality) {
+bool initCameraJpeg() {
   if (g_camInited) {
-    esp_camera_deinit();
-    g_camInited = false;
+    setCameraStandby(false);
+    return true;
   }
   camera_config_t cfg = {};
   cfg.ledc_channel = LEDC_CHANNEL_0;
@@ -181,17 +212,52 @@ bool initCameraMode(pixformat_t fmt, framesize_t fsize, int quality) {
   cfg.pin_pwdn     = PWDN_GPIO_NUM;
   cfg.pin_reset    = RESET_GPIO_NUM;
   cfg.xclk_freq_hz = 20000000;
-  cfg.pixel_format = fmt;
-  cfg.frame_size   = fsize;
-  cfg.jpeg_quality = quality;
+  cfg.pixel_format = PIXFORMAT_JPEG;
+  cfg.frame_size   = FRAMESIZE_QSXGA;  // Allocate PSRAM buffers big enough for 5MP toggle
+  cfg.jpeg_quality = 12;
   cfg.fb_count     = 2;
   cfg.fb_location  = CAMERA_FB_IN_PSRAM;
   cfg.grab_mode    = CAMERA_GRAB_LATEST;
 
   if (esp_camera_init(&cfg) != ESP_OK) return false;
   g_camInited = true;
-  setCameraStandby(false);
+
+  sensor_t* s = esp_camera_sensor_get();
+  if (s) {
+    s->set_framesize(s, g_use5MP ? FRAMESIZE_QSXGA : FRAMESIZE_UXGA);
+#if ENABLE_OV5640_AF && HAS_OV5640_AF_LIB
+    if (s->id.PID == OV5640_PID && !g_afLoaded) {
+      g_ov5640Af.start(s);
+      if (g_ov5640Af.focusInit() == 0) g_afLoaded = true;
+    }
+#endif
+  }
   return true;
+}
+
+void triggerSingleAutofocus() {
+#if ENABLE_OV5640_AF
+  sensor_t* s = esp_camera_sensor_get();
+  if (!s || s->id.PID != OV5640_PID) return;
+#if HAS_OV5640_AF_LIB
+  if (g_afLoaded) {
+    g_ov5640Af.autoFocusMode();
+    unsigned long t0 = millis();
+    while (millis() - t0 < AF_TIMEOUT_MS) {
+      if (g_ov5640Af.getFWStatus() == FW_STATUS_S_FOCUSED) break;
+      delay(30);
+    }
+    return;
+  }
+#endif
+  // Fallback register trigger (requires OV5640 AF MCU firmware already resident)
+  s->set_reg(s, 0x3022, 0xFF, 0x03);  // Single Auto-Focus command
+  unsigned long t0 = millis();
+  while (millis() - t0 < AF_TIMEOUT_MS) {
+    if (s->get_reg(s, 0x3029, 0xFF) == 0x10) break;  // Focused
+    delay(30);
+  }
+#endif
 }
 
 String getServerBaseUrl() {
@@ -232,41 +298,6 @@ bool readHttpBody(HTTPClient& http, int contentLen, uint8_t* out, unsigned long 
   return got == (size_t)contentLen;
 }
 
-// V2 Live Viewfinder: stream QQVGA (160x120) center crop grayscale + crosshair while Button 1 is held
-void runLiveViewfinderUntilRelease() {
-  if (!initCameraMode(PIXFORMAT_GRAYSCALE, FRAMESIZE_QQVGA, 12)) {
-    showStatus("Preview Err");
-    while (digitalRead(PIN_BTN_SHOOT) == LOW) delay(15);
-    return;
-  }
-
-  while (digitalRead(PIN_BTN_SHOOT) == LOW) {
-    camera_fb_t* fb = esp_camera_fb_get();
-    if (fb && fb->width == 160 && fb->height >= 80) {
-      int yOff = (fb->height - SCREEN_H) / 2;
-      tft.startWrite();
-      tft.setAddrWindow(0, 0, SCREEN_W, SCREEN_H);
-      for (int y = 0; y < SCREEN_H; y++) {
-        const uint8_t* row = fb->buf + (y + yOff) * 160;
-        for (int x = 0; x < SCREEN_W; x++) {
-          uint8_t g = row[x];
-          g_lineBuf[x] = ((g & 0xF8) << 8) | ((g & 0xFC) << 3) | (g >> 3);
-        }
-        // Green center crosshair
-        if (y == SCREEN_H / 2) {
-          for (int cx = SCREEN_W / 2 - 10; cx <= SCREEN_W / 2 + 10; cx++) g_lineBuf[cx] = ST77XX_GREEN;
-        } else if (y >= SCREEN_H / 2 - 8 && y <= SCREEN_H / 2 + 8) {
-          g_lineBuf[SCREEN_W / 2] = ST77XX_GREEN;
-        }
-        tft.writePixels(g_lineBuf, SCREEN_W, true);
-      }
-      tft.endWrite();
-      esp_camera_fb_return(fb);
-    }
-    delay(180);  // ~4-5fps preview
-  }
-}
-
 void handleCaptureAndAsk() {
   g_autoScroll = false;
   if (!ensureWiFi()) {
@@ -274,36 +305,51 @@ void handleCaptureAndAsk() {
     return;
   }
 
-  showStatus("1/3 UXGA Capture", "Hold steady 0.3s");
-  if (!initCameraMode(PIXFORMAT_JPEG, FRAMESIZE_UXGA, 12)) {
-    showStatus("OV3660 Init Err");
+  showStatus(g_use5MP ? "1/3 AF 5MP..." : "1/3 AF UXGA...", "Hold steady 0.6s");
+  if (!initCameraJpeg()) {
+    showStatus("Camera Init Err");
     return;
   }
+
+  sensor_t* s = esp_camera_sensor_get();
+  if (s) s->set_framesize(s, g_use5MP ? FRAMESIZE_QSXGA : FRAMESIZE_UXGA);
+
+  triggerSingleAutofocus();
 
   for (int i = 0; i < WARMUP_FRAMES; i++) {
     camera_fb_t* drop = esp_camera_fb_get();
     if (drop) esp_camera_fb_return(drop);
-    delay(60);
+    delay(50);
   }
 
   camera_fb_t* fb = esp_camera_fb_get();
-  if (!fb) {
+  if (!fb || fb->len == 0) {
     setCameraStandby(true);
     showStatus("Capture Failed");
     return;
   }
 
-  showStatus("2/3 Uploading...", getServerBaseUrl().c_str());
+  // V3 thermal fix: copy JPEG to PSRAM and IMMEDIATELY release VCM + soft-standby camera BEFORE HTTP wait!
+  size_t jpgLen = fb->len;
+  uint8_t* jpgBuf = (uint8_t*)ps_malloc(jpgLen);
+  if (jpgBuf) memcpy(jpgBuf, fb->buf, jpgLen);
+  esp_camera_fb_return(fb);
+  setCameraStandby(true);
+
+  if (!jpgBuf) {
+    showStatus("PSRAM Alloc Err");
+    return;
+  }
+
+  showStatus("2/3 Waiting AI...", getServerBaseUrl().c_str());
   HTTPClient http;
   String url = getServerBaseUrl() + "/capture?font_size=" + FONT_SIZES[g_fontIdx];
   http.setTimeout(45000);
   http.begin(url);
   http.addHeader("Content-Type", "image/jpeg");
 
-  int code = http.POST(fb->buf, fb->len);
-  esp_camera_fb_return(fb);
-  // Immediately put OV3660 into <5mA software standby to stop heat & battery drain
-  setCameraStandby(true);
+  int code = http.POST(jpgBuf, jpgLen);
+  free(jpgBuf);
 
   if (code == HTTP_CODE_OK) {
     int contentLen = http.getSize();
@@ -354,42 +400,49 @@ void handleFontCycle() {
 void handleScrollPage() {
   if (!g_bitmap || g_bmpH <= SCREEN_H) return;
   int32_t maxScroll = g_bmpH - SCREEN_H;
-  g_scrollY = (g_scrollY >= maxScroll) ? 0 : min(maxScroll, g_scrollY + SCROLL_STEP_PX);
+  g_scrollY = (g_scrollY >= maxScroll) ? 0 : min(maxScroll, g_scrollY + currentScrollStepPx());
   drawBitmapViewport();
 }
 
-// V2 Two-Stage Power Saving
+// V3 Two-Stage Power Saving: L1 drops CPU to 80MHz + LCD SLPIN + Camera <5mA + Modem-Sleep
 void enterStandbyL1() {
   if (g_standbyL1) return;
   g_standbyL1 = true;
   g_autoScroll = false;
   setCameraStandby(true);
   setDisplaySleep(true);
-  // Keep Wi-Fi in Modem-Sleep (~25mA total) -> 0s wake without breaking ESP-IDF Wi-Fi state
+  setCpuFrequencyMhz(80);
 }
 
 void wakeFromStandbyL1() {
   if (!g_standbyL1) return;
+  setCpuFrequencyMhz(240);
   g_standbyL1 = false;
   setDisplaySleep(false);
   if (g_bitmap) drawBitmapViewport();
-  else showStatus("Ready (V2 12cm)", "Hold B1:Viewfinder");
+  else showStatus("V3 Ready (AF)", g_use5MP ? "Mode: 5MP QSXGA" : "Mode: UXGA");
   g_lastActivityMs = millis();
 }
 
 void enterLightSleepL2() {
   enterStandbyL1();
-  if (g_camInited) { esp_camera_deinit(); g_camInited = false; }
-  // V2 fix: MUST cleanly stop Wi-Fi before esp_light_sleep_start() to avoid hang/disconnect bugs
+  if (g_camInited) { esp_camera_deinit(); g_camInited = false; g_afLoaded = false; }
   WiFi.disconnect(true);
   esp_wifi_stop();
+
+  // Hold internal pull-ups during sleep so buttons never float and false-wake
+  gpio_pullup_en((gpio_num_t)PIN_BTN_SHOOT);
+  gpio_pullup_en((gpio_num_t)PIN_BTN_SCROLL);
+  gpio_hold_en((gpio_num_t)PIN_BTN_SHOOT);
+  gpio_hold_en((gpio_num_t)PIN_BTN_SCROLL);
 
   gpio_wakeup_enable((gpio_num_t)PIN_BTN_SHOOT, GPIO_INTR_LOW_LEVEL);
   gpio_wakeup_enable((gpio_num_t)PIN_BTN_SCROLL, GPIO_INTR_LOW_LEVEL);
   esp_sleep_enable_gpio_wakeup();
   esp_light_sleep_start();
 
-  // Wait for wake button release to prevent blind misfire
+  gpio_hold_dis((gpio_num_t)PIN_BTN_SHOOT);
+  gpio_hold_dis((gpio_num_t)PIN_BTN_SCROLL);
   while (digitalRead(PIN_BTN_SHOOT) == LOW || digitalRead(PIN_BTN_SCROLL) == LOW) delay(15);
   esp_wifi_start();
   wakeFromStandbyL1();
@@ -401,7 +454,6 @@ void pollButton1() {
   if (digitalRead(PIN_BTN_SHOOT) != LOW) return;
   g_lastActivityMs = millis();
 
-  // V2 anti-misfire: waking from standby requires releasing before capturing
   if (g_standbyL1) {
     wakeFromStandbyL1();
     while (digitalRead(PIN_BTN_SHOOT) == LOW) delay(10);
@@ -409,14 +461,16 @@ void pollButton1() {
   }
 
   unsigned long downMs = millis();
+  bool toggledRes = false;
   while (digitalRead(PIN_BTN_SHOOT) == LOW) {
-    if (millis() - downMs >= HOLD_VIEWFINDER_MS) {
-      runLiveViewfinderUntilRelease();
-      break;
+    if (!toggledRes && (millis() - downMs >= BTN1_LONG_MS)) {
+      toggledRes = true;
+      g_use5MP = !g_use5MP;
+      showStatus("Resolution Set:", g_use5MP ? "5MP QSXGA (Multi-Q)" : "UXGA 1600x1200 (Fast)");
     }
     delay(10);
   }
-  handleCaptureAndAsk();
+  if (!toggledRes) handleCaptureAndAsk();
   g_lastActivityMs = millis();
 }
 
@@ -434,7 +488,6 @@ void pollButton2() {
     longFired = false;
     g_lastActivityMs = now;
     if (g_standbyL1) {
-      // V2: pressing Button 2 while screen is off wakes to review last answer
       wakeFromStandbyL1();
       while (digitalRead(PIN_BTN_SCROLL) == LOW) delay(10);
       prev = HIGH;
@@ -459,6 +512,7 @@ void pollButton2() {
 
 void setup() {
   Serial.begin(115200);
+  setCpuFrequencyMhz(240);
   pinMode(PIN_BTN_SHOOT, INPUT_PULLUP);
   pinMode(PIN_BTN_SCROLL, INPUT_PULLUP);
   pinMode(PIN_TFT_BL, OUTPUT);
@@ -479,14 +533,11 @@ void setup() {
     wifiMulti.addAP(WIFI_LIST[i].ssid, WIFI_LIST[i].pass);
   }
 
-  // Put OV3660 into software standby right at boot so barrel stays cool
-  if (initCameraMode(PIXFORMAT_JPEG, FRAMESIZE_UXGA, 12)) {
-    setCameraStandby(true);
-  }
+  if (initCameraJpeg()) setCameraStandby(true);
 
-  showStatus("AI Smart Pen V2", "Connecting Hotspot");
+  showStatus("AI Smart Pen V3", "Connecting Hotspot");
   if (ensureWiFi()) {
-    showStatus("V2 Ready (12cm)", getServerBaseUrl().c_str());
+    showStatus("V3 Ready (AF)", getServerBaseUrl().c_str());
   } else {
     showStatus("Hotspot Offline", "Check config.h");
   }

@@ -1,17 +1,14 @@
-"""AI Smart Pen V2 HTTP Server (runs on Android Termux or PC, zero cloud server needed).
+"""AI Smart Pen V3 HTTP Server (Android Termux / PC, Direct Domestic Vision API, No VPN).
 
 Features:
-- Async OpenAI-compatible Vision API client (cloud Qwen-VL / Gemini / GPT-4o or local Ollama)
+- 5MP image preprocessing: auto-rotate -> contrast/sharpen -> cap long edge <=2048px (JPEG q=85)
+- Direct domestic OpenAI-compatible Vision API (Qwen-VL-Plus / Qwen-VL-Max / Doubao 1.5 Vision Pro)
 - Multi-question full-page compact index prompt ([1] [2] [3], up to 4000px PENB 1-bit bitmap)
-- Auto image orientation rotation (0/90/180/270 deg) for fixed pen barrel camera mount
-- Crisp non-antialiased 1-bit pixel-font rendering (default 16px; 12/14/16px cached re-render <50ms)
+- Local bundled pixel-font discovery (pc_server/fonts/) exposed in /health to prevent Termux tofu boxes
 
-Run (mock mode, offline):
-    MOCK_MODE=1 uvicorn server:app --host 0.0.0.0 --port 8000
-
-Run (Android Termux + Cloud Vision API):
+Run (Android Termux + Qwen-VL-Plus, No VPN):
     VLM_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1 \
-    VLM_API_KEY=sk-xxx VLM_MODEL=qwen-vl-max \
+    VLM_API_KEY=sk-xxx VLM_MODEL=qwen-vl-plus \
     uvicorn server:app --host 0.0.0.0 --port 8000
 """
 
@@ -27,15 +24,16 @@ from pathlib import Path
 import httpx
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import Response
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
 SCREEN_W = 160
-MAX_BITMAP_H = 4000  # V2: supports ~200 lines of multi-question full-page answers
-MAGIC = b"PENB"      # 4B magic + uint16 width + uint16 height + row-major 1-bit packed pixels
+MAX_BITMAP_H = 4000
+MAX_UPLOAD_EDGE = int(os.getenv("MAX_UPLOAD_EDGE", "2048"))
+MAGIC = b"PENB"  # 4B magic + uint16 width + uint16 height + row-major 1-bit packed pixels
 
-VLM_BASE_URL = os.getenv("VLM_BASE_URL", "http://127.0.0.1:11434/v1").rstrip("/")
-VLM_API_KEY = os.getenv("VLM_API_KEY", "ollama")
-VLM_MODEL = os.getenv("VLM_MODEL", "qwen2.5vl:7b")
+VLM_BASE_URL = os.getenv("VLM_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1").rstrip("/")
+VLM_API_KEY = os.getenv("VLM_API_KEY", "")
+VLM_MODEL = os.getenv("VLM_MODEL", "qwen-vl-plus")
 MOCK_MODE = os.getenv("MOCK_MODE", "0") == "1"
 DEFAULT_ROTATE_DEG = int(os.getenv("CAPTURE_ROTATE_DEG", "0"))
 SAVE_DEBUG_DIR = os.getenv("SAVE_DEBUG_DIR", "")
@@ -47,38 +45,46 @@ SYSTEM_PROMPT = (
     "3. 若某题被切边不完整，标注“[缺题略过]”不要瞎猜。"
 )
 
-# Prefer crisp bitmap/pixel CJK TTF fonts if bundled in ./fonts, then system fallbacks
+FONTS_DIR = Path(__file__).parent / "fonts"
 FONT_CANDIDATES = [
-    str(Path(__file__).parent / "fonts" / "BoutiqueBitmap9x9_1.9.ttf"),
-    str(Path(__file__).parent / "fonts" / "ChillBitmap_16px.ttf"),
-    str(Path(__file__).parent / "fonts" / "unifont.otf"),
+    str(FONTS_DIR / "ChillBitmap_16px.ttf"),
+    str(FONTS_DIR / "BoutiqueBitmap9x9_1.9.ttf"),
+    str(FONTS_DIR / "unifont.otf"),
+    str(FONTS_DIR / "unifont.ttf"),
     r"C:\Windows\Fonts\simsun.ttc",
     r"C:\Windows\Fonts\msyh.ttc",
-    "/system/fonts/NotoSansCJK-Regular.ttc",  # Android / Termux
     "/data/data/com.termux/files/usr/share/fonts/TTF/unifont.ttf",
+    "/system/fonts/NotoSansCJK-Regular.ttc",
     "/System/Library/Fonts/PingFang.ttc",
     "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
 ]
 
-app = FastAPI(title="AI Smart Pen V2 Server")
+app = FastAPI(title="AI Smart Pen V3 Server")
 
-# shortcut: in-memory single-user cache; persist to SQLite if adding a full mobile history UI
+# shortcut: in-memory single-user cache; persist to SQLite if adding a mobile history screen
 _cache: dict[str, object] = {
-    "text": "V2 就绪：按住按键 1 屏幕实时取景，松手拍摄全页多题。",
+    "text": "V3 就绪：短按按键 1 自动对焦拍全页，长按切换 UXGA/5MP。",
     "updated_at": 0.0,
     "last_latency_ms": 0,
 }
 
 
-def load_pixel_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+def resolve_font_path() -> str | None:
     custom = os.getenv("PEN_FONT_PATH", "")
     paths = ([custom] if custom else []) + FONT_CANDIDATES
     for p in paths:
         if p and Path(p).is_file():
-            try:
-                return ImageFont.truetype(p, size=size)
-            except OSError:
-                continue
+            return p
+    return None
+
+
+def load_pixel_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    path = resolve_font_path()
+    if path:
+        try:
+            return ImageFont.truetype(path, size=size)
+        except OSError:
+            pass
     return ImageFont.load_default()
 
 
@@ -107,7 +113,7 @@ def render_1bit_bitmap(text: str, font_size: int = 16, width: int = SCREEN_W) ->
     font = load_pixel_font(font_size)
     pad_x, pad_y = 3, 3
     line_h = font_size + 2
-    usable_w = width - pad_x * 2 - 3  # reserve right 2px for firmware scroll progress bar
+    usable_w = width - pad_x * 2 - 3  # reserve right 2px for firmware progress bar
 
     probe = Image.new("1", (width, 16), 0)
     probe_draw = ImageDraw.Draw(probe)
@@ -117,7 +123,7 @@ def render_1bit_bitmap(text: str, font_size: int = 16, width: int = SCREEN_W) ->
     height = min(MAX_BITMAP_H, max(80, pad_y * 2 + len(lines) * line_h))
     mono = Image.new("1", (width, height), 0)
     draw = ImageDraw.Draw(mono)
-    draw.fontmode = "1"  # Disable grayscale antialiasing for razor-sharp 1-bit strokes
+    draw.fontmode = "1"
 
     y = pad_y
     for ln in lines:
@@ -130,25 +136,37 @@ def render_1bit_bitmap(text: str, font_size: int = 16, width: int = SCREEN_W) ->
     return header + mono.tobytes()
 
 
-def maybe_rotate_jpeg(jpeg_bytes: bytes, deg: int) -> bytes:
+def preprocess_jpeg(jpeg_bytes: bytes, deg: int) -> bytes:
+    """V3 5MP pipeline: auto-rotate -> light contrast/sharpen -> cap long edge <=2048px."""
+    img = Image.open(io.BytesIO(jpeg_bytes)).convert("RGB")
     deg = deg % 360
-    if deg not in (90, 180, 270):
-        return jpeg_bytes
-    img = Image.open(io.BytesIO(jpeg_bytes))
-    rotated = img.rotate(-deg, expand=True)
+    if deg in (90, 180, 270):
+        img = img.rotate(-deg, expand=True)
+
+    w, h = img.size
+    longest = max(w, h)
+    if longest > MAX_UPLOAD_EDGE:
+        scale = MAX_UPLOAD_EDGE / float(longest)
+        img = img.resize((int(w * scale), int(h * scale)), Image.Resampling.LANCZOS)
+
+    img = ImageEnhance.Contrast(img).enhance(1.15)
+    img = img.filter(ImageFilter.UnsharpMask(radius=1.2, percent=120, threshold=3))
+
     buf = io.BytesIO()
-    rotated.save(buf, format="JPEG", quality=88)
+    img.save(buf, format="JPEG", quality=85, optimize=True)
     return buf.getvalue()
 
 
 async def call_vision_llm(jpeg_bytes: bytes, prompt: str) -> str:
     if MOCK_MODE:
         return (
-            f"[1] (x-1)e^x + C (分部积分 u=x, dv=e^x dx; 收图 {len(jpeg_bytes) // 1024}KB)\n\n"
+            f"[1] (x-1)e^x + C (分部积分 u=x, dv=e^x dx; 处理后 {len(jpeg_bytes) // 1024}KB)\n\n"
             "[2] S_10 = 100 (等差数列 a1=1, a10=19, S=10*20/2)\n\n"
             "[3] P = 1/6 (36种等可能组合中点数和为7共6种)\n\n"
-            "提示: 当前为 MOCK_MODE，配置 VLM_BASE_URL 与 VLM_API_KEY 即接入真模型。"
+            "提示: 当前为 MOCK_MODE，配置国内 Qwen-VL / 豆包 API Key 即切换真模型。"
         )
+    if not VLM_API_KEY:
+        raise ValueError("Missing VLM_API_KEY")
 
     b64 = base64.b64encode(jpeg_bytes).decode("ascii")
     payload = {
@@ -176,11 +194,14 @@ async def call_vision_llm(jpeg_bytes: bytes, prompt: str) -> str:
 
 @app.get("/health")
 def health() -> dict[str, object]:
+    font_path = resolve_font_path()
     return {
         "ok": True,
-        "version": "v2",
+        "version": "v3",
         "mock_mode": MOCK_MODE,
         "model": VLM_MODEL,
+        "font_path": font_path or "PIL_DEFAULT_ASCII_ONLY",
+        "cjk_font_ready": font_path is not None,
         "cached_chars": len(str(_cache["text"])),
         "last_latency_ms": _cache["last_latency_ms"],
     }
@@ -197,18 +218,18 @@ async def capture(
     if len(jpeg_bytes) < 512 or not jpeg_bytes.startswith(b"\xff\xd8"):
         raise HTTPException(status_code=400, detail="Expected valid JPEG payload")
 
-    jpeg_bytes = maybe_rotate_jpeg(jpeg_bytes, rotate)
+    processed = preprocess_jpeg(jpeg_bytes, rotate)
 
     if SAVE_DEBUG_DIR:
         out_dir = Path(SAVE_DEBUG_DIR)
         out_dir.mkdir(parents=True, exist_ok=True)
-        (out_dir / f"cap_{int(time.time())}.jpg").write_bytes(jpeg_bytes)
+        (out_dir / f"cap_{int(time.time())}.jpg").write_bytes(processed)
 
     t0 = time.perf_counter()
     try:
-        answer = await call_vision_llm(jpeg_bytes, prompt)
+        answer = await call_vision_llm(processed, prompt)
     except Exception as exc:  # noqa: BLE001
-        answer = f"模型调用失败：{type(exc).__name__}\n请检查手机热点网络与 API 配置。"
+        answer = f"模型调用失败：{type(exc).__name__}\n请检查手机 4G/5G 与国内 API Key 配置。"
     elapsed_ms = int((time.perf_counter() - t0) * 1000)
 
     _cache["text"] = answer
@@ -225,7 +246,6 @@ async def capture(
 
 @app.get("/render")
 def render_cached(font_size: int = Query(16, ge=10, le=20)) -> Response:
-    """Re-render cached last multi-question text at a new pixel font size (<50ms)."""
     blob = render_1bit_bitmap(str(_cache["text"]), font_size=font_size)
     return Response(content=blob, media_type="application/octet-stream")
 

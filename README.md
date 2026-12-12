@@ -1,44 +1,12 @@
-# be-full-marks · AI 视觉智能笔（V2 分体供电 + 手机热点直连云端方案）
+# be-full-marks · AI 视觉智能笔（V3 终版：OV5640 自动对焦 + 袖内 3.7V 直连 + 可打印 STL 外壳）
 
-一支**马克笔尺寸**（约 `130 × 24 × 20 mm`）的 DIY AI 视觉学习智能笔完整原型设计与工程验证包，现已全面升级至 **V2 方案**：
-- **分体供电（10cm 超软延长线）**：电池、1A 快充、4 段电量灯、物理总开关与 `470µF` 电容移至桌边/手腕旁的外置 5V 电源盒（`55×35×16mm`），笔体经 `10cm` `22–24AWG` 超软硅胶线供电，笔尾 `45mm` 全空专放 `U.FL` 贴片天线；
-- **手机 2.4GHz 热点直连云端视觉 API（零云服务器）**：笔端通过 `WiFi.gatewayIP()` 自动定位随身安卓手机本地 HTTP 服务，手机用 4G/5G 调用云端视觉大模型，并将全页多题解答渲染为 **16px 开源像素点阵 `PENB` 1-bit 位图流**回传；
-- **告别盲拍与发烫**：换用一体长排线可调焦 **OV3660**（写寄存器 `0x3008` 软待机 `<5mA`）；按键 1 支持 **「按住 ≥0.3s 屏幕实时取景、松手高清抓拍」**，一次拍下 A4 全页多题按 `[1][2][3]` 紧凑输出。
+一支便携 DIY AI 视觉学习智能笔的完整工程方案、代码与可直接 3D 打印的外壳模型包，现已定型至 **V3 终版**：
+- **OV5640 AF 自动对焦（5MP + VCM，`8.5×8.5×7mm`）**：砍掉滞后手抖的实时取景框，按键 1 短按自动合焦抓拍（`10cm–∞`，近拍单题 / 抬高 25cm 拍多题均清晰），长按切换 `UXGA / 5MP`；拍完先拷 PSRAM 并立即释放 VCM + `0x3008` 软待机（`<5mA`）。
+- **袖内超薄 3.7V 直连供电（砍掉 MT3608 升压与 SS14）**：`603450` 1200mAh 超薄锂电 + 纯 `Type-C TP4056` 1A 充电保护板 + `OUT+` 物理总开关 + 4 段电量灯 + 袖口 `JST-PH 2.0` 防反接快拆 + `22–25cm` `24AWG` 超软硅胶线直连 XIAO `BAT+/BAT-`，关机可 1A 快充、零漏电、零飙压烧板风险。
+- **现成 4 个可打印 3D 外壳模型（`cad/*.stl`）**：笔壳 `135×25.5×21mm`（PETG/耐温树脂，M2 螺丝可拆盖）+ 并排超薄袖内盒 `82×40×10.5mm`（集成 20mm 魔术贴腕带环），全部 100% 封闭流形且已平放免支撑，直接上传三维猴即可打印。
+- **手机 2.4GHz 热点直连国内视觉大模型（零云服务器、无 VPN）**：安卓 Termux 跑 `pc_server/server.py`，自动旋正、锐化限宽 `≤2048px` 直连通义千问 `Qwen-VL-Plus/Max` 或豆包视觉，输出 `16px` 无抗锯齿点阵 `PENB` 位图流，笔端按 `3×(font_size+2)` 整行对齐翻页。
 
-> 完整淘宝实查 BOM 链接、分阶段预算（单台原型总预算 **¥170–¥200**，首期验证三大件仅 **¥116–¥128**）、接线防呆与 2 周验收计划，请直接查阅 **[《V2改进报告与新采购方案.md》](./V2改进报告与新采购方案.md)**（V1 原始方案保留在 [可行性报告与开发计划.md](./可行性报告与开发计划.md) 供对照）。
-
----
-
-## 系统架构（V2）
-
-```mermaid
-flowchart LR
-    subgraph Pod["外置 5V 电源盒 (~55×35×16mm，平放桌边)"]
-        BAT["3.7V 1200–2000mAh 软包锂电\n+ 4段LED电量板"] --> SW["物理拨动总开关"]
-        SW --> BOOST["TP4056 + MT3608\n常开型 5V 充放电一体板\n+ 470µF 电容"]
-    end
-
-    subgraph Pen["马克笔主体 (~130×24×20mm)"]
-        DIODE["SS14 防倒灌\n+ 100µF 贴片退耦"] --> MCU["XIAO ESP32S3 Sense\n(Wi-Fi 11dBm + 8MB PSRAM)"]
-        CAM["一体 75mm 长排线 OV3660\n(68°锁焦12cm, 0x3008软待机<5mA)"] --> MCU
-        MCU --> LCD["内侧窄版 0.96寸 IPS\n(160×80 SPI, 宽≤14mm)"]
-        BTN["按键1: 按住取景/松手拍\n按键2: 64px翻页/字号"] --> MCU
-        ANT["笔尾45mm净空: U.FL FPC天线"] <--> MCU
-    end
-
-    subgraph Phone["随身安卓手机 (Termux / 前台App，零云服务器)"]
-        HTTP["本地 HTTP Server\n0.0.0.0:8000"] --> RENDER["自动旋正 + 全页多题Prompt\n16px点阵 PENB位图 (≤4000px)"]
-    end
-
-    subgraph Cloud["云端视觉大模型 API"]
-        VLM["Qwen-VL / Gemini / GPT-4o\n(4G/5G 直连, 1.5–3s)"]
-    end
-
-    BOOST -- "10cm 22–24AWG 超软硅胶线 (5V / GND)" --> DIODE
-    MCU -- "手机 2.4GHz 热点\n自动访问 WiFi.gatewayIP()" --> HTTP
-    RENDER -- "PENB 二进制流 (~10–60KB, <0.1s)" --> MCU
-    HTTP <-- "手机 4G/5G HTTPS" --> VLM
-```
+> 完整淘宝实查 BOM 链接、分阶段预算（整机实查约 **¥179–¥206**，Phase 1 三大件 **¥127–¥135**）、接线防呆与 2 周验收计划见 **[《V3改进报告与新采购方案.md》](./V3改进报告与新采购方案.md)**。
 
 ---
 
@@ -46,77 +14,67 @@ flowchart LR
 
 ```text
 be-full-marks/
-├── README.md                          # V2 项目总览与快速上手说明
-├── V2改进报告与新采购方案.md           # V2 完整方案、淘宝实查 BOM 链接、预算与 2 周落地计划（主文档）
-├── ai-smart-pen-v2-3d-demo.html       # V2 离线 3D 交互演示（10cm 硅胶线 + 电源盒 + 实时取景 + 一元硬币参照）
-├── pc_server/
-│   ├── server.py                      # V2 异步服务端（支持安卓 Termux/PC、自动旋正、全页多题、4000px 无抗锯齿点阵）
-│   ├── test_server.py                 # 离线 MOCK_MODE 自动化自测脚本
-│   └── requirements.txt               # Python 依赖清单
+├── README.md                          # V3 项目总览与快速开始
+├── V3改进报告与新采购方案.md           # V3 终版方案、淘宝实查链接、精确预算与验收门控（主文档）
+├── cad/
+│   ├── README_PRINT.md                # 嘉立创三维猴 / FDM 切片下单参数与配套螺丝清单
+│   ├── generate_v3_stl.mjs            # 参数化流形 STL 生成脚本（卡尺微调后 0.5s 重出全部模型）
+│   ├── v3_pen_bottom_shell.stl        # 笔体下壳 (135×25.5×10.5mm, OV5640镜头窗+S型卡槽+天线净空)
+│   ├── v3_pen_top_shell.stl           # 笔体上壳 (135×25.5×10.5mm, 窄屏窗+对准刻槽+按键顶筋)
+│   ├── v3_sleeve_pod_base.stl         # 袖内超薄盒底座 (并排布局 90×40×8.5mm 含腕带穿环)
+│   └── v3_sleeve_pod_lid.stl          # 袖内超薄盒顶盖 (82×40×3.0mm 含4段电量灯视窗)
 ├── firmware/
 │   └── smart_pen/
-│       ├── smart_pen.ino              # V2 固件（OV3660软待机、gatewayIP自动发现、按住实时取景、64px翻页、两级省电）
-│       └── config.h                   # WiFiMulti、无冲突 GPIO 引脚与休眠参数配置
-├── 可行性报告与开发计划.md             # [历史归档] V1 初版报告（供复查对照）
+│       ├── smart_pen.ino              # V3 固件 (OV5640 AF+秒待机、UXGA/5MP切换、整行翻页、80MHz L1待机)
+│       └── config.h                   # WiFiMulti、gatewayIP自动发现与无冲突 GPIO 引脚配置
+├── pc_server/
+│   ├── server.py                      # V3 异步服务端 (5MP锐化限宽、国内API直连、点阵字体检测、4000px PENB)
+│   ├── test_server.py                 # 离线 MOCK_MODE 自动化自测脚本
+│   ├── requirements.txt               # Python 依赖清单
+│   └── fonts/README.md                # 开源点阵字体放置说明
+├── ai-smart-pen-v2-3d-demo.html       # 交互式 3D 结构演示网页（离线单文件）
+├── V2改进报告与新采购方案.md           # [历史归档] V2 演进记录
+├── 可行性报告与开发计划.md             # [历史归档] V1 初版报告
 └── ai-smart-pen-3d-demo.html          # [历史归档] V1 3D 演示页面
 ```
 
 ---
 
-## V2 硬件预算概览（淘宝实查，整机约 ¥170–¥200）
+## V3 实查预算概览（整机约 ¥179 – ¥206）
 
-| 阶段 | 采购内容 | 预估小计 |
+| 阶段 | 核心器件 | 实查预算 |
 | :--- | :--- | :---: |
-| **Phase 1 先买验证** | XIAO ESP32S3 Sense (¥90) + 一体 75mm OV3660 (¥19–¥22) + 窄版 0.96" IPS 160×80 (¥4–¥18) | **¥116 – ¥128** |
-| **Phase 2 电源盒与线材** | 603450 1200mAh / 103450 2000mAh 锂电 (¥9) + TP4056/MT3608 常开 5V 板 (¥2) + 4段电量灯 (¥4) + 10cm 22AWG 硅胶线/总开关/SS14/电容 (¥9–¥12) | **¥24 – ¥27** |
-| **Phase 3 外壳与辅材** | 3D 打印笔壳（`130×24×20mm`）+ 电源盒壳（`55×35×16mm`）+ 笔内细线/UV 锁焦胶/螺丝 | **¥30 – ¥45** |
-| **整机合计** | — | **¥170 – ¥200** |
+| **Phase 1 先买验证** | XIAO ESP32S3 Sense (¥90) + OV5640 AF 24P 50mm 排线 (¥31–¥33) + 窄版成品 0.96" IPS ≤14mm (¥4.5–¥8) | **¥127 – ¥135** |
+| **Phase 2 袖内 3.7V 供电盒** | 603450 1200mAh (¥6.3–¥8.9) + 纯 Type-C TP4056 (¥0.6–¥1.8) + 4段电量灯/开关 + PH2.0 快拆 + 24AWG 硅胶线 + 微动/470µF | **¥22 – ¥26** |
+| **Phase 3 3D 打印外壳与辅材** | 上传 `cad/*.stl` 打印黑色 PETG / 耐高温树脂（总计 35.7 cm³）+ M2×8 螺丝/20mm 腕带/细线 | **¥30 – ¥45** |
+| **整机合计** | — | **¥179 – ¥206** |
 
-> 完整淘宝链接与逐项 SKU 避坑清单见 [V2改进报告与新采购方案.md](./V2改进报告与新采购方案.md#42-v2-完整淘宝采购清单与预算实查参考价整机约-170--206)。
+> 完整淘宝链接与 SKU 核对要点见 [V3改进报告与新采购方案.md](./V3改进报告与新采购方案.md#42-v3-淘宝实查采购明细与精确预算整机约-179--206)。
 
 ---
 
 ## 快速开始
 
-### 1. 预览 V2 立体结构与交互演示
-直接用浏览器打开 [ai-smart-pen-v2-3d-demo.html](./ai-smart-pen-v2-3d-demo.html)（零依赖离线运行）：
-- 可体验 **10cm 笔外延长线 + 外置 5V 电源盒（物理开关/4 段电量灯）**、双体结构拆解、1:1 一元硬币大小对比；
-- **按住「按键 1」≥0.3 秒**体验内侧屏实时取景与十字准星，松手自动演示全页多题识别回显。
-
-### 2. 启动手机 Termux / PC 服务端
+### 1. 手机 Termux / PC 启动服务端（国内直连，无需 VPN）
 ```bash
 cd pc_server
 pip install -r requirements.txt
 
-# 离线自测（校验 /health、/capture 自动旋正与 /render 16px 点阵编码）
+# 离线自测（校验 5MP 预处理、自动旋正与 PENB 位图编码）
 python test_server.py
 
-# 离线模拟模式启动（用于裸板联调通信与显示）
-# Linux / Android Termux:
-MOCK_MODE=1 uvicorn server:app --host 0.0.0.0 --port 8000
-
-# 接入云端视觉 API（如通义千问 Qwen-VL / Gemini OpenAI 兼容接口）
-VLM_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1 \
-VLM_API_KEY=sk-xxx VLM_MODEL=qwen-vl-max \
+# 接入阿里云通义千问 Qwen-VL-Plus（或替换为豆包 1.5 Vision Pro）
+export VLM_BASE_URL="https://dashscope.aliyuncs.com/compatible-mode/v1"
+export VLM_API_KEY="sk-your-key"
+export VLM_MODEL="qwen-vl-plus"
 uvicorn server:app --host 0.0.0.0 --port 8000
 ```
+访问 `http://<IP>:8000/health` 确认 `"cjk_font_ready": true` 即可（安卓 Termux 推荐放入 `pc_server/fonts/ChillBitmap_16px.ttf`）。
 
-### 3. 烧录笔端 V2 固件
-1. **烧录安全提示**：插 USB-C 连电脑烧录前，**务必先关闭外置电源盒物理总开关**。
-2. 编辑 `firmware/smart_pen/config.h`，在 `WIFI_LIST` 中填入你的手机 2.4GHz 热点名称与密码（默认启用 `USE_GATEWAY_IP = true`，自动定位手机网关 IP 免填地址）。
-3. Arduino IDE 选择 **`XIAO_ESP32S3`**、开启 **`PSRAM: OPI PSRAM`**，安装 `Adafruit GFX Library` 与 `Adafruit ST7735 and ST7789 Library` 后烧录 `firmware/smart_pen/smart_pen.ino`。
+### 2. 烧录 V3 固件
+1. **安全规范**：插 USB-C 烧录前务必拔开袖口 `JST-PH 2.0` 插头或关掉袖盒物理总开关。
+2. 编辑 `firmware/smart_pen/config.h` 填入手机 2.4GHz 热点账号密码（默认自动用 `WiFi.gatewayIP()` 定位手机）。
+3. Arduino IDE 选 **`XIAO_ESP32S3`** + **`PSRAM: OPI PSRAM`**，安装 `Adafruit GFX`、`Adafruit ST7735` 与 `ESP32_OV5640_AF` 库后烧录 `firmware/smart_pen/smart_pen.ino`。
 
----
-
-## V2 按键与省电行为
-
-- **按键 1（GPIO1 / D0）**：
-  - 灭屏态按下：仅 0 秒亮屏唤醒（防误拍，需松开后再按才抓拍）；
-  - 亮屏短按（`<0.3s`）：直接 UXGA 快拍；
-  - 亮屏按住（`≥0.3s`）：屏幕显示 `QQVGA` 实时灰度取景与绿色十字准星，**松手即抓拍上传**。
-- **按键 2（GPIO2 / D1）**：
-  - 灭屏态按下：仅亮屏复看上次多题答案（不消耗流量）；
-  - 短按：整屏翻页（`64px` 步长，保留 1 行重叠，右侧 `2px` 绿色进度条）；
-  - 双击：自动平滑滚屏开/关；
-  - 长按（`≥0.65s`）：循环切字号（`16px → 12px → 14px`，手机缓存 `<50ms` 重排）。
-- **两级省电**：60 秒无操作进入一级待机（LCD `SLPIN` + `OV3660` 软待机 `<5mA` + Wi-Fi `Modem-Sleep`，`~25mA` 且 0 秒唤醒）；6 分钟无操作先优雅停止 Wi-Fi 再进入二级 `Light-Sleep`。
+### 3. 3D 打印外壳
+将 `cad/` 目录下的 4 个 `.stl` 文件直接上传至嘉立创三维猴，选**黑色耐高温树脂或 PETG**（免支撑）；收到实体器件后如需按卡尺微调尺寸，修改 `cad/generate_v3_stl.mjs` 并运行 `node cad/generate_v3_stl.mjs` 即可重新生成并校验流形。
