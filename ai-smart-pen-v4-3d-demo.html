@@ -1,0 +1,1062 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AI 视觉智能笔 V4 · vivo S60 USB-C 直连紧凑版 3D 展示（含一元硬币实寸对比）</title>
+<style>
+  :root {
+    --bg: #f3f2ee;
+    --panel: #ffffff;
+    --panel-soft: #f8f7f4;
+    --ink: #17191d;
+    --ink-muted: #5b616d;
+    --border: #e2e0d8;
+    --accent: #d9532f;
+    --accent-soft: #fdf0ec;
+    --green: #0f7b5f;
+    --green-soft: #e9f6f1;
+    --blue: #2563eb;
+    --blue-soft: #eef4ff;
+    --amber: #b45309;
+    --amber-soft: #fef6e7;
+    --radius: 10px;
+    --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+    --sans: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 1.5;
+    overflow: hidden;
+  }
+
+  .app {
+    display: grid;
+    grid-template-rows: 54px 1fr;
+    height: 100vh;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 18px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    gap: 12px;
+    z-index: 10;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand-mark {
+    width: 34px; height: 26px; border-radius: 6px;
+    background: var(--ink); color: #fff;
+    display: grid; place-items: center;
+    font-family: var(--mono); font-weight: 700; font-size: 11px;
+  }
+  .brand h1 { font-size: 14px; font-weight: 700; letter-spacing: -0.2px; }
+  .brand .sub { font-size: 11px; color: var(--ink-muted); font-family: var(--mono); }
+
+  .preset-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .pill {
+    border: 1px solid var(--border);
+    background: var(--panel-soft);
+    color: var(--ink);
+    padding: 5px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    font-family: var(--sans);
+  }
+  .pill:hover { border-color: #b7b3a8; background: #fff; }
+  .pill.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+
+  .main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 410px;
+    min-height: 0;
+  }
+
+  .stage-wrap {
+    position: relative;
+    background: radial-gradient(circle at 46% 42%, #fbfaf7 0%, #efede7 72%, #e5e2d8 100%);
+    overflow: hidden;
+    user-select: none;
+  }
+  #canvas3d { width: 100%; height: 100%; display: block; cursor: grab; }
+  #canvas3d:active { cursor: grabbing; }
+
+  .hud-top-left {
+    position: absolute; top: 14px; left: 14px;
+    display: flex; flex-direction: column; gap: 7px;
+    pointer-events: none;
+  }
+  .status-chip {
+    display: inline-flex; align-items: center; gap: 7px;
+    background: rgba(255, 255, 255, 0.93);
+    backdrop-filter: blur(8px);
+    border: 1px solid var(--border);
+    padding: 6px 11px; border-radius: 8px; font-size: 12px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+    pointer-events: auto; width: fit-content;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); flex-shrink: 0; }
+  .dot.busy { background: var(--accent); animation: blink 0.6s infinite; }
+  @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+  .hud-bottom {
+    position: absolute; bottom: 14px; left: 14px; right: 14px;
+    display: flex; align-items: flex-end; justify-content: space-between;
+    gap: 10px; pointer-events: none;
+  }
+  .stage-controls {
+    display: flex; align-items: center; gap: 11px; flex-wrap: wrap;
+    background: rgba(255,255,255,0.94);
+    backdrop-filter: blur(8px);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 8px 12px; pointer-events: auto;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.05);
+  }
+  .mini-slider { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+  .mini-slider label { color: var(--ink-muted); white-space: nowrap; }
+  .mini-slider input[type="range"] { width: 78px; accent-color: var(--ink); cursor: pointer; }
+  .mini-slider .val { font-family: var(--mono); font-size: 11px; min-width: 34px; text-align: right; font-weight: 600; }
+
+  .toggle-lbl {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 12px; color: var(--ink-muted); cursor: pointer; white-space: nowrap;
+  }
+  .toggle-lbl input { accent-color: var(--ink); cursor: pointer; }
+
+  .hint-box {
+    background: rgba(23,25,29,0.84); color: #f3f2ee;
+    padding: 6px 10px; border-radius: 7px;
+    font-size: 11px; font-family: var(--mono);
+    pointer-events: auto; white-space: nowrap;
+  }
+
+  aside {
+    background: var(--panel);
+    border-left: 1px solid var(--border);
+    display: flex; flex-direction: column;
+    min-height: 0; overflow-y: auto;
+  }
+  .section { padding: 13px 15px; border-bottom: 1px solid var(--border); }
+  .sec-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 9px; gap: 6px; }
+  .sec-title { font-size: 12px; font-weight: 700; color: var(--ink); }
+  .badge {
+    font-family: var(--mono); font-size: 10px; padding: 2px 7px; border-radius: 999px;
+    background: var(--green-soft); color: var(--green); font-weight: 600;
+  }
+  .badge.blue { background: var(--blue-soft); color: var(--blue); }
+  .badge.accent { background: var(--accent-soft); color: var(--accent); }
+
+  /* 1:1 Scale diagram card */
+  .scale-card {
+    background: var(--panel-soft);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px;
+  }
+  #scale2d { width: 100%; height: 118px; display: block; border-radius: 6px; background: #fff; border: 1px solid #eceae2; }
+  .scale-metrics {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px;
+  }
+  .metric {
+    background: #fff; border: 1px solid var(--border); border-radius: 6px;
+    padding: 6px 7px; text-align: center;
+  }
+  .metric .k { font-size: 10px; color: var(--ink-muted); }
+  .metric .v { font-family: var(--mono); font-size: 12px; font-weight: 700; color: var(--ink); margin-top: 1px; }
+  .metric .d { font-size: 10px; color: var(--green); font-weight: 600; }
+
+  /* Screen simulator */
+  .screen-bezel {
+    background: #14171c; border-radius: 9px; padding: 9px;
+    border: 2px solid #2b303a; box-shadow: inset 0 2px 6px rgba(0,0,0,0.45);
+  }
+  #screenMirror {
+    width: 100%; height: 156px; display: block; border-radius: 4px;
+    background: #05070a; image-rendering: pixelated;
+  }
+  .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 9px; }
+  .btn-row.three { grid-template-columns: 1.2fr 1fr 0.9fr; }
+  .action-btn {
+    border: 1px solid var(--border); background: var(--panel-soft); color: var(--ink);
+    padding: 7px 9px; border-radius: 7px; font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: all 0.14s ease; font-family: var(--sans);
+  }
+  .action-btn:hover { background: #fff; border-color: #a8a498; }
+  .action-btn.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .action-btn.primary:hover { background: #2d3138; }
+
+  .cmp-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+  .cmp-table th, .cmp-table td { padding: 5px 6px; border-bottom: 1px solid #efede7; text-align: left; }
+  .cmp-table th { color: var(--ink-muted); font-weight: 600; font-size: 11px; }
+  .cmp-table td.mono { font-family: var(--mono); font-size: 11px; }
+  .cmp-table .good { color: var(--green); font-weight: 700; }
+  .cmp-table .old { color: #8c929d; text-decoration: line-through; }
+
+  .note-list { list-style: none; display: flex; flex-direction: column; gap: 5px; font-size: 11.5px; color: var(--ink-muted); }
+  .note-list li strong { color: var(--ink); }
+
+  @media (max-width: 960px) {
+    .main { grid-template-columns: 1fr; grid-template-rows: 54vh 1fr; }
+    aside { border-left: none; border-top: 1px solid var(--border); }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">
+      <div class="brand-mark">V4</div>
+      <div>
+        <h1>AI 视觉智能笔 V4 · vivo S60 USB-C 有线紧凑版</h1>
+        <div class="sub">102 × 26 × 21 mm · 比 V3 缩短 33mm · 砍掉袖盒电池与 Wi-Fi · 一元硬币 Ø25mm 1:1 参照</div>
+      </div>
+    </div>
+    <div class="preset-bar">
+      <button class="pill active" data-preset="overview">标准总览</button>
+      <button class="pill" data-preset="coin">俯视硬币实寸</button>
+      <button class="pill" data-preset="exploded">结构炸裂</button>
+      <button class="pill" data-preset="bottom">底部镜头/补光</button>
+      <button class="pill" data-preset="phone">vivo S60 全链路</button>
+    </div>
+  </header>
+
+  <div class="main">
+    <div class="stage-wrap">
+      <canvas id="canvas3d"></canvas>
+
+      <div class="hud-top-left">
+        <div class="status-chip">
+          <span class="dot" id="statusDot"></span>
+          <span id="statusText">V4 USB-C 已直连 vivo S60 OTG (5V/500mA · 0丢包)</span>
+        </div>
+        <div class="status-chip" style="font-family:var(--mono);font-size:11px;color:var(--ink-muted)">
+          实寸：长 102mm (≈4.08枚硬币) · 宽 26mm (≈1枚硬币) · 厚 21mm (&lt;1枚硬币)
+        </div>
+      </div>
+
+      <div class="hud-bottom">
+        <div class="stage-controls">
+          <div class="mini-slider">
+            <label for="sldExplode">炸裂</label>
+            <input id="sldExplode" type="range" min="0" max="100" value="0" />
+            <span class="val" id="valExplode">0%</span>
+          </div>
+          <label class="toggle-lbl"><input id="chkXray" type="checkbox" /> 透视外壳</label>
+          <label class="toggle-lbl"><input id="chkCoin" type="checkbox" checked /> 一元硬币 Ø25mm</label>
+          <label class="toggle-lbl"><input id="chkGhostV3" type="checkbox" checked /> V3 尺寸对比</label>
+          <label class="toggle-lbl"><input id="chkPhone" type="checkbox" checked /> vivo S60 链路</label>
+          <label class="toggle-lbl"><input id="chkLabels" type="checkbox" checked /> 标注</label>
+        </div>
+        <div class="hint-box">左键拖拽旋转 · 滚轮缩放 · 右键平移</div>
+      </div>
+    </div>
+
+    <aside>
+      <div class="section">
+        <div class="sec-head">
+          <span class="sec-title">1:1 比例俯视参照（一元硬币 Ø25.0mm）</span>
+          <span class="badge">缩短 33mm · 减重砍半</span>
+        </div>
+        <div class="scale-card">
+          <canvas id="scale2d" width="360" height="118"></canvas>
+          <div class="scale-metrics">
+            <div class="metric">
+              <div class="k">笔体长度</div>
+              <div class="v">102 mm</div>
+              <div class="d">V3 为 135mm</div>
+            </div>
+            <div class="metric">
+              <div class="k">截面宽×厚</div>
+              <div class="v">26 × 21</div>
+              <div class="d">宽≈1枚硬币</div>
+            </div>
+            <div class="metric">
+              <div class="k">袖内电池盒</div>
+              <div class="v">0 g / 无</div>
+              <div class="d">砍掉 82×40mm</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="section">
+        <div class="sec-head">
+          <span class="sec-title">0.96" IPS 屏幕实时模拟（SPV4 USB 帧）</span>
+          <span class="badge blue" id="resBadge">UXGA · 16px</span>
+        </div>
+        <div class="screen-bezel">
+          <canvas id="screenMirror" width="320" height="160"></canvas>
+        </div>
+        <div class="btn-row">
+          <button class="action-btn primary" id="btnShoot">按键1短按：AF拍照 + USB传图</button>
+          <button class="action-btn" id="btnToggle5mp">按键1长按：切 UXGA / 5MP</button>
+        </div>
+        <div class="btn-row three">
+          <button class="action-btn" id="btnPage">按键2：整行翻页</button>
+          <button class="action-btn" id="btnFont">长按：切字号</button>
+          <button class="action-btn" id="btnLed">试亮补光</button>
+        </div>
+      </div>
+
+      <div class="section">
+        <div class="sec-head">
+          <span class="sec-title">V3 → V4 体积与结构精简对照</span>
+          <span class="badge accent">打印费砍半</span>
+        </div>
+        <table class="cmp-table">
+          <thead>
+            <tr><th>项目</th><th>V3 旧版</th><th>V4 终版 (vivo S60)</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>笔体外形</td><td class="mono old">135×25.5×21mm</td><td class="mono good">102×26×21mm (-33mm)</td></tr>
+            <tr><td>袖内供电盒</td><td class="mono old">82×40×10.5mm</td><td class="mono good">彻底取消（OTG直供）</td></tr>
+            <tr><td>3D打印体积</td><td class="mono old">4件 / 35.7 cm³</td><td class="mono good">2件 / 16.34 cm³</td></tr>
+            <tr><td>传图链路</td><td class="old">2.4G热点 (易断)</td><td class="good">USB CDC (~0.25s)</td></tr>
+            <tr><td>整机预算</td><td class="mono old">¥179–¥206</td><td class="mono good">¥162–¥189</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="section">
+        <div class="sec-head">
+          <span class="sec-title">V4 实查零干涉布局说明</span>
+        </div>
+        <ul class="note-list">
+          <li><strong>为什么短了 33mm：</strong>砍掉笔尾 45mm Wi-Fi 天线净空区，尾部改为超薄 FPC 90° Type-C 弯头直出，再接 1m 软硅胶线到口袋里的 vivo S60。</li>
+          <li><strong>跟一元硬币比多大：</strong>整支笔长度只比 <strong>4 枚一元硬币</strong>并排多 2mm，宽度（26mm）和硬币直径（25mm）几乎一致，握持感接近粗荧光笔/录音笔。</li>
+          <li><strong>7 项 3D 防碰撞全绿：</strong>XIAO 实留 21.4×18.2mm、双按键顶筋移至下壳、屏幕槽扩至 34.5mm 带出线口、镜头旁预留 4×4mm 补光 LED 窗。</li>
+        </ul>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  const canvas3d = document.getElementById('canvas3d');
+  const ctx = canvas3d.getContext('2d');
+  const scale2d = document.getElementById('scale2d');
+  const s2ctx = scale2d.getContext('2d');
+
+  // Virtual pen 0.96" IPS display (160x80 scaled 2x -> 320x160)
+  const screenCanvas = document.createElement('canvas');
+  screenCanvas.width = 320;
+  screenCanvas.height = 160;
+  const sctx = screenCanvas.getContext('2d');
+  const mirrorCanvas = document.getElementById('screenMirror');
+  const mctx = mirrorCanvas.getContext('2d');
+
+  // Procedural 1-Yuan RMB Coin Texture (Ø25.0mm)
+  const coinCanvas = document.createElement('canvas');
+  coinCanvas.width = 160;
+  coinCanvas.height = 160;
+  (() => {
+    const g = coinCanvas.getContext('2d');
+    const cx = 80, cy = 80, r = 76;
+    const grad = g.createLinearGradient(12, 10, 148, 150);
+    grad.addColorStop(0, '#f3f5f8');
+    grad.addColorStop(0.42, '#d5dbe4');
+    grad.addColorStop(0.76, '#aeb6c4');
+    grad.addColorStop(1, '#e6eaf0');
+    g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fillStyle = grad; g.fill();
+    g.strokeStyle = '#808a99'; g.lineWidth = 4.5; g.stroke();
+    g.beginPath(); g.arc(cx, cy, r - 9, 0, Math.PI * 2);
+    g.strokeStyle = 'rgba(65,73,88,0.45)'; g.lineWidth = 1.6; g.setLineDash([4, 3]); g.stroke();
+    g.setLineDash([]);
+    g.fillStyle = '#475060'; g.textAlign = 'center';
+    g.font = 'bold 13px "Microsoft YaHei", sans-serif'; g.fillText('中国人民银行', cx, 38);
+    g.font = 'bold 12px Consolas, sans-serif'; g.fillText('1 YUAN · Ø25mm', cx, 132);
+    g.fillStyle = '#222833'; g.font = 'bold 54px Georgia, serif'; g.fillText('1', cx - 18, 98);
+    g.font = 'bold 32px "Microsoft YaHei", sans-serif'; g.fillText('元', cx + 24, 94);
+  })();
+
+  const SAMPLE_ANSWER = [
+    '[1] 答案: (x-1)e^x + C',
+    '思路: 分部积分令 u=x, dv=e^x dx，得 xe^x - ∫e^x dx。',
+    '',
+    '[2] 答案: S_10 = 100',
+    '思路: 等差数列 a1=1, d=2, a10=19，S10=10*(1+19)/2=100。',
+    '',
+    '[3] 答案: P = 1/6',
+    '思路: 36种组合中点数和为7共6种，故概率为 6/36=1/6。',
+  ].join('\n');
+
+  const state = {
+    yaw: -0.46,
+    pitch: 0.42,
+    zoom: 3.15,
+    panX: 0,
+    panY: 8,
+    explode: 0,
+    xray: false,
+    showCoin: true,
+    showGhostV3: true,
+    showPhone: true,
+    showLabels: true,
+    use5MP: false,
+    fontIdx: 2,          // 0=12px, 1=14px, 2=16px
+    scrollY: 0,
+    hasAnswer: true,
+    phase: 'ready',      // ready | af | usb_up | ai | usb_dn
+    phaseT: 0,
+    ledOn: false,
+    packetPhase: 0,
+  };
+  const FONT_SIZES = [12, 14, 16];
+
+  // Camera presets
+  const PRESETS = {
+    overview: { yaw: -0.46, pitch: 0.42, zoom: 3.15, panX: 0, panY: 8, explode: 0, xray: false },
+    coin:     { yaw: 0.0,   pitch: 1.48, zoom: 3.65, panX: 8, panY: 10, explode: 0, xray: false, showCoin: true, showGhostV3: true },
+    exploded: { yaw: -0.58, pitch: 0.36, zoom: 2.85, panX: 0, panY: 6, explode: 0.85, xray: true },
+    bottom:   { yaw: -0.42, pitch: -0.78, zoom: 3.45, panX: 0, panY: 0, explode: 0.15, xray: false },
+    phone:    { yaw: -0.35, pitch: 0.38, zoom: 2.25, panX: -28, panY: 14, explode: 0, xray: false, showPhone: true },
+  };
+
+  function setPreset(name) {
+    const p = PRESETS[name];
+    if (!p) return;
+    state.yaw = p.yaw; state.pitch = p.pitch; state.zoom = p.zoom;
+    state.panX = p.panX; state.panY = p.panY;
+    state.explode = p.explode; state.xray = p.xray;
+    if (p.showCoin !== undefined) { state.showCoin = p.showCoin; document.getElementById('chkCoin').checked = p.showCoin; }
+    if (p.showGhostV3 !== undefined) { state.showGhostV3 = p.showGhostV3; document.getElementById('chkGhostV3').checked = p.showGhostV3; }
+    if (p.showPhone !== undefined) { state.showPhone = p.showPhone; document.getElementById('chkPhone').checked = p.showPhone; }
+    document.getElementById('sldExplode').value = Math.round(state.explode * 100);
+    document.getElementById('valExplode').textContent = Math.round(state.explode * 100) + '%';
+    document.getElementById('chkXray').checked = state.xray;
+    document.querySelectorAll('.pill').forEach(b => b.classList.toggle('active', b.dataset.preset === name));
+  }
+
+  // ======================== 2D 1:1 Scale Diagram (Side Card) ========================
+  function drawScale2D() {
+    const W = scale2d.width, H = scale2d.height;
+    const sc = 2.0; // Strict 1:1 scale in BOTH X and Y: 1mm = 2.0px (102mm=204px, 26mm=52px, Ø25mm coin=50px)
+    s2ctx.clearRect(0, 0, W, H);
+
+    // True 1:1 grid (every 10mm = 20px)
+    s2ctx.strokeStyle = '#f2f0ea';
+    for (let x = 22; x < W; x += 20) { s2ctx.beginPath(); s2ctx.moveTo(x, 0); s2ctx.lineTo(x, H); s2ctx.stroke(); }
+    for (let y = 10; y < H; y += 20) { s2ctx.beginPath(); s2ctx.moveTo(0, y); s2ctx.lineTo(W, y); s2ctx.stroke(); }
+
+    const ox = 22, oy = 12;
+    // V3 dashed outline (135 x 25.5 mm)
+    s2ctx.save();
+    s2ctx.setLineDash([4, 3]);
+    s2ctx.strokeStyle = '#d9532f';
+    s2ctx.fillStyle = 'rgba(217,83,47,0.06)';
+    s2ctx.lineWidth = 1.4;
+    s2ctx.fillRect(ox, oy, 135 * sc, 25.5 * sc);
+    s2ctx.strokeRect(ox, oy, 135 * sc, 25.5 * sc);
+    s2ctx.restore();
+
+    // Label the trimmed 33mm antenna zone
+    s2ctx.fillStyle = '#c2410c';
+    s2ctx.font = 'bold 10px "Microsoft YaHei", sans-serif';
+    s2ctx.textAlign = 'center';
+    s2ctx.fillText('砍掉', ox + 118.5 * sc, oy + 22);
+    s2ctx.fillText('33mm', ox + 118.5 * sc, oy + 36);
+
+    // V4 solid pen top-down (102 x 26 mm)
+    s2ctx.fillStyle = '#1f242c';
+    s2ctx.beginPath();
+    s2ctx.roundRect(ox, oy, 102 * sc, 26 * sc, 6);
+    s2ctx.fill();
+    // IPS Screen on V4
+    s2ctx.fillStyle = '#0f7b5f';
+    s2ctx.fillRect(ox + 18 * sc, oy + 7.25 * sc, 23 * sc, 11.5 * sc);
+    // Aiming groove at X=54mm
+    s2ctx.fillStyle = '#f59e0b';
+    s2ctx.fillRect(ox + 53.3 * sc, oy + 2.5 * sc, 1.4 * sc, 21 * sc);
+    // Label inside pen
+    s2ctx.fillStyle = '#f8fafc';
+    s2ctx.font = 'bold 10px Consolas, "Microsoft YaHei", sans-serif';
+    s2ctx.textAlign = 'left';
+    s2ctx.fillText('V4 102×26mm', ox + 58 * sc, oy + 29);
+
+    // Row 2: Four 1-Yuan Coins (Ø25mm each = 50px diameter, strict 1:1 with pen!)
+    const cy = oy + 26 * sc + 27;
+    for (let i = 0; i < 4; i++) {
+      const cx = ox + (12.5 + i * 25.2) * sc;
+      const r = 12.5 * sc;
+      const grad = s2ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
+      grad.addColorStop(0, '#eef1f6');
+      grad.addColorStop(0.5, '#cbd2dc');
+      grad.addColorStop(1, '#aeb6c4');
+      s2ctx.beginPath();
+      s2ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      s2ctx.fillStyle = grad; s2ctx.fill();
+      s2ctx.strokeStyle = '#64748b'; s2ctx.lineWidth = 1.2; s2ctx.stroke();
+      s2ctx.fillStyle = '#1e293b';
+      s2ctx.textAlign = 'center';
+      s2ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
+      s2ctx.fillText('1元', cx, cy + 4);
+    }
+    // 1:1 annotation on right
+    s2ctx.fillStyle = '#475569';
+    s2ctx.textAlign = 'left';
+    s2ctx.font = 'bold 10px Consolas, "Microsoft YaHei", sans-serif';
+    s2ctx.fillText('4枚=100mm', ox + 104 * sc, cy - 2);
+    s2ctx.fillText('严格 1:1 比例', ox + 104 * sc, cy + 12);
+  }
+
+  // ======================== Pen Screen Rendering ========================
+  function wrapText(ctx2, text, maxW) {
+    const lines = [];
+    for (const para of text.split('\n')) {
+      if (!para) { lines.push(''); continue; }
+      let cur = '';
+      for (const ch of para) {
+        if (ctx2.measureText(cur + ch).width > maxW && cur) { lines.push(cur); cur = ch; }
+        else cur += ch;
+      }
+      if (cur) lines.push(cur);
+    }
+    return lines;
+  }
+
+  function renderPenScreen() {
+    const W = screenCanvas.width, H = screenCanvas.height;
+    sctx.fillStyle = '#05070a';
+    sctx.fillRect(0, 0, W, H);
+
+    if (state.phase === 'af') {
+      sctx.fillStyle = '#38bdf8'; sctx.font = 'bold 20px Consolas, "Microsoft YaHei", sans-serif';
+      sctx.fillText(state.use5MP ? '1/3 AF 5MP...' : '1/3 AF UXGA...', 14, 62);
+      sctx.fillStyle = '#fef08a'; sctx.font = '16px Consolas, "Microsoft YaHei", sans-serif';
+      sctx.fillText('补光灯亮 · 0x3022 单次合焦', 14, 100);
+    } else if (state.phase === 'usb_up' || state.phase === 'ai' || state.phase === 'usb_dn') {
+      sctx.fillStyle = '#38bdf8'; sctx.font = 'bold 20px Consolas, "Microsoft YaHei", sans-serif';
+      sctx.fillText('2/3 USB -> vivo S60', 14, 62);
+      sctx.fillStyle = '#ffffff'; sctx.font = '16px Consolas, "Microsoft YaHei", sans-serif';
+      const sub = state.phase === 'usb_up' ? 'SPV4 CRC32 传图 0.25s...' :
+                  state.phase === 'ai' ? '5G直连 Qwen-VL 推理中...' : '回传 16px PENB 位图...';
+      sctx.fillText(sub, 14, 100);
+    } else {
+      const fs = FONT_SIZES[state.fontIdx];
+      const scale = 2;
+      const lineH = (fs + 2) * scale;
+      sctx.font = `${fs * scale}px "Microsoft YaHei", Consolas, monospace`;
+      const lines = wrapText(sctx, SAMPLE_ANSWER, W - 18);
+      const totalH = Math.max(H, 12 + lines.length * lineH);
+      const maxScroll = Math.max(0, totalH - H);
+      state.scrollY = Math.max(0, Math.min(maxScroll, state.scrollY));
+
+      sctx.fillStyle = '#ffffff';
+      let y = 6 - state.scrollY;
+      for (const ln of lines) {
+        if (y + lineH > 0 && y < H) {
+          sctx.fillText(ln, 6, y + fs * scale - 2);
+        }
+        y += lineH;
+      }
+      // Right 4px scroll bar (matches firmware 2px @ 1x)
+      sctx.fillStyle = '#22272f';
+      sctx.fillRect(W - 4, 0, 4, H);
+      const thumbH = maxScroll > 0 ? Math.max(16, (H * H) / totalH) : H;
+      const thumbY = maxScroll > 0 ? (state.scrollY / maxScroll) * (H - thumbH) : 0;
+      sctx.fillStyle = '#22c55e';
+      sctx.fillRect(W - 4, thumbY, 4, thumbH);
+    }
+
+    mctx.clearRect(0, 0, mirrorCanvas.width, mirrorCanvas.height);
+    mctx.drawImage(screenCanvas, 0, 0, mirrorCanvas.width, mirrorCanvas.height);
+    document.getElementById('resBadge').textContent =
+      `${state.use5MP ? '5MP' : 'UXGA'} · ${FONT_SIZES[state.fontIdx]}px`;
+  }
+
+  // ======================== Minimal 3D Software Renderer ========================
+  function hexToRgb(hex) {
+    const v = parseInt(hex.slice(1), 16);
+    return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+  }
+  function shadeColor(hex, factor, spec = 0) {
+    const [r, g, b] = hexToRgb(hex);
+    const rr = Math.min(255, Math.round(r * factor + 255 * spec));
+    const gg = Math.min(255, Math.round(g * factor + 255 * spec));
+    const bb = Math.min(255, Math.round(b * factor + 255 * spec));
+    return `rgb(${rr},${gg},${bb})`;
+  }
+
+  function addBox(faces, cx, cy, cz, w, h, d, color, opts = {}) {
+    const hx = w / 2, hy = h / 2, hz = d / 2;
+    const p = [
+      [cx - hx, cy - hy, cz - hz], [cx + hx, cy - hy, cz - hz],
+      [cx + hx, cy + hy, cz - hz], [cx - hx, cy + hy, cz - hz],
+      [cx - hx, cy - hy, cz + hz], [cx + hx, cy - hy, cz + hz],
+      [cx + hx, cy + hy, cz + hz], [cx - hx, cy + hy, cz + hz],
+    ];
+    const quads = [
+      [p[4], p[5], p[6], p[7]], // +Z
+      [p[1], p[0], p[3], p[2]], // -Z
+      [p[3], p[7], p[6], p[2]], // +Y
+      [p[0], p[1], p[5], p[4]], // -Y
+      [p[5], p[1], p[2], p[6]], // +X
+      [p[0], p[4], p[7], p[3]], // -X
+    ];
+    for (const pts of quads) {
+      faces.push({ pts, color, alpha: opts.alpha ?? 1, stroke: opts.stroke, spec: opts.spec ?? 0.15, unlit: opts.unlit, dash: opts.dash });
+    }
+  }
+
+  function addCylinder(faces, cx, cy, cz, r, len, segs, axis, color, opts = {}) {
+    const ring0 = [], ring1 = [];
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      const ca = Math.cos(a) * r, sa = Math.sin(a) * r;
+      if (axis === 'y') {
+        ring0.push([cx + ca, cy - len / 2, cz + sa]);
+        ring1.push([cx + ca, cy + len / 2, cz + sa]);
+      } else if (axis === 'x') {
+        ring0.push([cx - len / 2, cy + ca, cz + sa]);
+        ring1.push([cx + len / 2, cy + ca, cz + sa]);
+      } else {
+        ring0.push([cx + ca, cy + sa, cz - len / 2]);
+        ring1.push([cx + ca, cy + sa, cz + len / 2]);
+      }
+    }
+    for (let i = 0; i < segs; i++) {
+      const j = (i + 1) % segs;
+      faces.push({ pts: [ring0[i], ring0[j], ring1[j], ring1[i]], color, alpha: opts.alpha ?? 1, spec: opts.spec ?? 0.35 });
+    }
+    const capCol = opts.capColor || color;
+    faces.push({ pts: [...ring1], color: capCol, alpha: opts.alpha ?? 1, spec: opts.spec ?? 0.35 });
+    faces.push({ pts: [...ring0].reverse(), color: capCol, alpha: opts.alpha ?? 1, spec: opts.spec ?? 0.35 });
+  }
+
+  function drawTexturedTriangle(img, p0, p1, p2, u0, v0, u1, v1, u2, v2) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]);
+    ctx.closePath(); ctx.clip();
+    const denom = u0 * (v1 - v2) + u1 * (v2 - v0) + u2 * (v0 - v1);
+    if (Math.abs(denom) > 1e-4) {
+      const a = (p0[0] * (v1 - v2) + p1[0] * (v2 - v0) + p2[0] * (v0 - v1)) / denom;
+      const b = (p0[1] * (v1 - v2) + p1[1] * (v2 - v0) + p2[1] * (v0 - v1)) / denom;
+      const c = (p0[0] * (u2 - u1) + p1[0] * (u0 - u2) + p2[0] * (u1 - u0)) / denom;
+      const d = (p0[1] * (u2 - u1) + p1[1] * (u0 - u2) + p2[1] * (u1 - u0)) / denom;
+      const e = (p0[0] * (u1 * v2 - u2 * v1) + p1[0] * (u2 * v0 - u0 * v2) + p2[0] * (u0 * v1 - u1 * v0)) / denom;
+      const f = (p0[1] * (u1 * v2 - u2 * v1) + p1[1] * (u2 * v0 - u0 * v2) + p2[1] * (u0 * v1 - u1 * v0)) / denom;
+      ctx.transform(a, b, c, d, e, f);
+      ctx.drawImage(img, 0, 0);
+    }
+    ctx.restore();
+  }
+
+  // Build V4 scene in EXACT mm matching cad/generate_v4_stl.mjs (Pen centered X=-51..+51, Y=-10.5..+10.5, Z=-13..+13)
+  function buildScene() {
+    const faces = [];
+    const labels = [];
+    const ex = state.explode;
+    const topY = ex * 22;
+    const botY = -ex * 16;
+    const shellAlpha = state.xray ? 0.24 : 0.96;
+    const shellStroke = state.xray ? 'rgba(30,36,46,0.38)' : 'rgba(255,255,255,0.08)';
+
+    // 1. V4 Pen Top Shell (102 x 10.5 x 26 mm, Y = 0..+10.5)
+    addBox(faces, 0, 5.25 + topY, 0, 102, 10.5, 26, '#232831', {
+      alpha: shellAlpha, stroke: shellStroke, spec: 0.22
+    });
+    // Tapered front nose cap hint
+    addBox(faces, -49.5, 5.25 + topY, 0, 3, 9.5, 19, '#1b1f27', { alpha: shellAlpha });
+    // Tactile aiming groove directly above OV5640 lens (cadX=54 -> x=+3)
+    addBox(faces, 3.0, 10.6 + topY, 0, 1.5, 0.5, 21, '#f59e0b', { unlit: true });
+
+    // 2. V4 Pen Bottom Shell (102 x 10.5 x 26 mm, Y = -10.5..0)
+    addBox(faces, 0, -5.25 + botY, 0, 102, 10.5, 26, '#1b2028', {
+      alpha: shellAlpha, stroke: shellStroke, spec: 0.18
+    });
+
+    // 3. Narrow 0.96" IPS Display Module (cadX=13.5..48 -> x=-37.5..-3, PCB 34x14.5mm)
+    const scrX = -20.25, scrY = 7.6 + topY * 0.72;
+    addBox(faces, scrX, scrY, 0, 34, 2.2, 14.5, '#0f5132', { stroke: 'rgba(255,255,255,0.15)' });
+    // Live Textured IPS Window (cadX=18..41 -> x=-33..-10, 23.0 x 11.5 mm)
+    const sy = (state.xray ? scrY + 1.4 : 10.75 + topY);
+    addBox(faces, -21.5, sy - 0.15, 0, 24.4, 0.4, 12.8, '#0b0e13', { unlit: true });
+    faces.push({
+      pts: [
+        [-33.0, sy + 0.15, -5.75], [-10.0, sy + 0.15, -5.75],
+        [-10.0, sy + 0.15,  5.75], [-33.0, sy + 0.15,  5.75]
+      ],
+      isScreen: true
+    });
+
+    // 4. OV5640 AF Camera (cadX=54 -> x=+3, 8.5x8.5x7mm) + Optional Fill LED (cadX=44 -> x=-7)
+    const camY = -6.5 + botY * 0.45;
+    addBox(faces, 3.0, camY, 0, 8.5, 7.0, 8.5, '#181c22', { stroke: 'rgba(255,255,255,0.18)', spec: 0.3 });
+    addCylinder(faces, 3.0, camY - 3.9, 0, 3.3, 1.4, 18, 'y', '#334155', { capColor: '#0c4a6e', spec: 0.7 });
+    // Camera copper FPC ribbon to XIAO
+    addBox(faces, 12.0, camY + 3.2, 0, 14.0, 0.4, 6.5, '#b45309', { spec: 0.4 });
+    // Optional Fill-LED at x=-7 on bottom face
+    const ledActive = state.ledOn || state.phase === 'af';
+    addCylinder(faces, -7.0, -10.2 + botY * 0.9, 0, 1.8, 1.4, 12, 'y',
+      ledActive ? '#fef08a' : '#cbd5e1', { capColor: ledActive ? '#fde047' : '#e2e8f0', unlit: ledActive });
+
+    // 5. XIAO ESP32-S3 Sense (cadX=62..83.4 -> x=+11..+32.4, 21.0 x 17.8 x 11mm)
+    const xiaoX = 21.7, xiaoY = -1.2 + botY * 0.2;
+    addBox(faces, xiaoX, xiaoY - 2.6, 0, 21.0, 1.6, 17.8, '#14532d', { stroke: 'rgba(255,255,255,0.16)' });
+    addBox(faces, xiaoX, xiaoY + 1.4, 0, 21.0, 1.6, 17.8, '#166534', { stroke: 'rgba(255,255,255,0.16)' });
+    addBox(faces, xiaoX - 2, xiaoY + 3.2, 0, 11.0, 2.2, 11.0, '#cbd5e1', { spec: 0.65 }); // ESP32-S3 RF shield
+    // Native USB-C receptacle facing +X tail
+    addBox(faces, xiaoX + 9.2, xiaoY - 1.0, 0, 6.8, 3.2, 9.0, '#94a3b8', { spec: 0.7 });
+
+    // 6. 470uF 10V Low-ESR Cap (Ø6.3 x 11mm) beside XIAO 5V/GND
+    addCylinder(faces, 39.5, -3.5 + botY * 0.25, -8.2, 3.15, 11.0, 14, 'x', '#1e3a8a', { capColor: '#cbd5e1', spec: 0.55 });
+
+    // 7. Side Micro-Switches on +Z face (Button 2 x=-13, Button 1 x=+1)
+    addBox(faces, -13.0, 0 + botY * 0.3, 12.2, 6.0, 3.0, 3.4, '#475569', { spec: 0.35 });
+    addBox(faces, -13.0, 0 + botY * 0.3, 13.7, 3.0, 2.0, 1.2, '#e2e8f0', { spec: 0.4 });
+    addBox(faces, 1.0, 0 + botY * 0.3, 12.2, 6.0, 3.0, 3.4, '#475569', { spec: 0.35 });
+    addBox(faces, 1.0, 0 + botY * 0.3, 13.7, 3.0, 2.0, 1.2, '#d9532f', { spec: 0.4 });
+
+    // 8. Rear Ultra-thin FPC 90-deg USB-C Plug exiting pen tail (+X=51)
+    addBox(faces, 37.5, xiaoY - 1.0, 0, 8.2, 3.4, 9.4, '#334155', { spec: 0.3 });
+    addBox(faces, 46.5, xiaoY - 1.0, 0, 11.0, 0.8, 6.2, '#c26d1f', { spec: 0.35 }); // FPC flat ribbon
+
+    // 9. V3 Ghost Size Comparison (135mm Pen + Eliminated 82x40x10.5mm Sleeve Battery Pod)
+    if (state.showGhostV3) {
+      // Extra 33mm of V3 length sticking out behind V4 tail (x = +51 .. +84)
+      addBox(faces, 67.5, 0, 0, 33.0, 21.0, 25.5, '#ef4444', {
+        alpha: 0.14, stroke: 'rgba(220,38,38,0.72)', dash: true, unlit: true
+      });
+      // Eliminated V3 Sleeve Battery Pod (82 x 10.5 x 40 mm) off to rear-left
+      addBox(faces, 60, -28, -56, 82, 10.5, 40, '#ef4444', {
+        alpha: 0.11, stroke: 'rgba(220,38,38,0.58)', dash: true, unlit: true
+      });
+      if (state.showLabels) {
+        labels.push(
+          { pos: [67.5, 16, 0], text: 'V3 多出的 33mm (已砍掉天线区)', color: '#dc2626' },
+          { pos: [60, -18, -56], text: 'V3 袖内电池盒 82×40mm (已彻底取消)', color: '#dc2626' }
+        );
+      }
+    }
+
+    // 10. 1:1 RMB 1-Yuan Coin Reference (Ø25.0mm × 1.85mm) right beside V4 pen!
+    if (state.showCoin) {
+      // Place flat at y=-9.5 (resting on same desk plane as pen bottom) in front of the pen (+Z=34) so top-down comparison is effortless!
+      const coinX = -22, coinY = -9.5, coinZ = 34;
+      const coinR = 12.5, coinT = 1.85;
+      addCylinder(faces, coinX, coinY, coinZ, coinR, coinT, 32, 'y', '#adb6c4', {
+        capColor: '#d4dae3', spec: 0.78
+      });
+      const qyTop = coinY + coinT / 2 + 0.16;
+      faces.push({
+        pts: [
+          [coinX - coinR, qyTop, coinZ - coinR], [coinX + coinR, qyTop, coinZ - coinR],
+          [coinX + coinR, qyTop, coinZ + coinR], [coinX - coinR, qyTop, coinZ + coinR],
+        ],
+        isCoin: true
+      });
+      const qyBot = coinY - coinT / 2 - 0.16;
+      faces.push({
+        pts: [
+          [coinX - coinR, qyBot, coinZ + coinR], [coinX + coinR, qyBot, coinZ + coinR],
+          [coinX + coinR, qyBot, coinZ - coinR], [coinX - coinR, qyBot, coinZ - coinR],
+        ],
+        isCoin: true
+      });
+      if (state.showLabels) {
+        labels.push({ pos: [coinX, coinY + 4, coinZ + 17], text: '一元硬币 Ø25.0mm (1:1实寸)', color: '#334155' });
+      }
+    }
+
+    // 11. vivo S60 Phone + USB-C Cuff Quick-Disconnect Cable
+    const cableStart = [51, xiaoY - 1.0, 0];
+    const cuffJoint = [82, -6, 18];
+    const phonePos = [126, -6, 38];
+    if (state.showPhone) {
+      // Sleeve cuff Type-C female quick-disconnect coupler
+      addBox(faces, cuffJoint[0], cuffJoint[1], cuffJoint[2], 14, 6.2, 10.5, '#334155', { stroke: 'rgba(255,255,255,0.18)', spec: 0.4 });
+      // vivo S60 smartphone (scaled proportionally ~75 x 8 x 160 mm -> shown slightly compact 54x7x106mm to fit nicely in frame, labeled)
+      addBox(faces, phonePos[0], phonePos[1], phonePos[2], 44, 6.5, 86, '#1e293b', { stroke: 'rgba(255,255,255,0.15)', spec: 0.35 });
+      const phScreenCol = state.phase === 'ai' ? '#1e3a8a' : (state.phase === 'usb_up' || state.phase === 'usb_dn' ? '#065f46' : '#0f172a');
+      addBox(faces, phonePos[0], phonePos[1] + 3.4, phonePos[2], 40, 0.4, 80, phScreenCol, { unlit: true });
+      if (state.showLabels) {
+        labels.push(
+          { pos: [cuffJoint[0], cuffJoint[1] + 10, cuffJoint[2]], text: '袖口 Type-C 1秒快拆', color: '#0f7b5f' },
+          { pos: [phonePos[0], phonePos[1] + 12, phonePos[2] - 20], text: 'vivo S60 (OTG 5V + Termux)', color: '#2563eb' }
+        );
+      }
+    }
+
+    // Callout Labels
+    if (state.showLabels) {
+      labels.push(
+        { pos: [-21.5, 16 + topY, -6], text: '0.96" IPS (34.5mm槽)', color: '#0f7b5f' },
+        { pos: [3.0, -16 + botY, 0], text: 'OV5640 AF + 补光LED', color: '#17191d' },
+        { pos: [1.0, 7 + botY * 0.2, 20], text: '按键1(拍)/按键2(翻)', color: '#d9532f' }
+      );
+      if (ex > 0.15 || state.xray) {
+        labels.push(
+          { pos: [22, 12 + botY * 0.2, -12], text: 'XIAO Sense + 470µF', color: '#15803d' }
+        );
+      }
+    }
+
+    return { faces, labels, cableStart, cuffJoint, phonePort: [phonePos[0] - 22, phonePos[1], phonePos[2] - 12] };
+  }
+
+  function render3D(now) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = canvas3d.getBoundingClientRect();
+    const W = Math.max(300, Math.round(rect.width));
+    const H = Math.max(260, Math.round(rect.height));
+    if (canvas3d.width !== W * dpr || canvas3d.height !== H * dpr) {
+      canvas3d.width = W * dpr; canvas3d.height = H * dpr;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+
+    // Animate capture simulation state machine
+    if (state.phase !== 'ready') {
+      const dt = (now - state.phaseT) / 1000;
+      if (state.phase === 'af' && dt > 0.65) { state.phase = 'usb_up'; state.phaseT = now; updateStatusChip(); renderPenScreen(); }
+      else if (state.phase === 'usb_up' && dt > 0.45) { state.phase = 'ai'; state.phaseT = now; updateStatusChip(); renderPenScreen(); }
+      else if (state.phase === 'ai' && dt > 1.1) { state.phase = 'usb_dn'; state.phaseT = now; updateStatusChip(); renderPenScreen(); }
+      else if (state.phase === 'usb_dn' && dt > 0.35) {
+        state.phase = 'ready'; state.scrollY = 0; updateStatusChip(); renderPenScreen();
+      }
+    }
+    state.packetPhase = (now * 0.0022) % 1;
+
+    const cy = Math.cos(state.yaw), sy = Math.sin(state.yaw);
+    const cp = Math.cos(state.pitch), sp = Math.sin(state.pitch);
+    const fov = 560;
+    const camDist = 420 / state.zoom * 2.1;
+
+    function project(pt) {
+      const x1 = pt[0] * cy - pt[2] * sy;
+      const z1 = pt[0] * sy + pt[2] * cy;
+      const y2 = pt[1] * cp - z1 * sp;
+      const z2 = pt[1] * sp + z1 * cp;
+      const depth = camDist + z2;
+      const s = fov / Math.max(40, depth);
+      return [W * 0.5 + state.panX + x1 * s, H * 0.52 + state.panY - y2 * s, depth];
+    }
+
+    // Draw subtle desk reference grid at y = -11
+    ctx.strokeStyle = 'rgba(120,115,100,0.12)';
+    ctx.lineWidth = 1;
+    for (let g = -120; g <= 160; g += 20) {
+      const a = project([g, -11, -90]), b = project([g, -11, 90]);
+      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+    }
+    for (let g = -80; g <= 80; g += 20) {
+      const a = project([-120, -11, g]), b = project([160, -11, g]);
+      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+    }
+
+    const { faces, labels, cableStart, cuffJoint, phonePort } = buildScene();
+    const light = [-0.42, 0.78, 0.46];
+
+    // Sort faces back-to-front (painter's algorithm)
+    const drawList = [];
+    for (const f of faces) {
+      const proj = f.pts.map(project);
+      let zSum = 0;
+      for (const p of proj) zSum += p[2];
+      const avgZ = zSum / proj.length;
+
+      // Compute face normal for lighting
+      const p0 = f.pts[0], p1 = f.pts[1], p2 = f.pts[2];
+      const ux = p1[0] - p0[0], uy = p1[1] - p0[1], uz = p1[2] - p0[2];
+      const vx = p2[0] - p0[0], vy = p2[1] - p0[1], vz = p2[2] - p0[2];
+      let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      const nlen = Math.hypot(nx, ny, nz) || 1;
+      nx /= nlen; ny /= nlen; nz /= nlen;
+      const ndotl = Math.abs(nx * light[0] + ny * light[1] + nz * light[2]);
+
+      drawList.push({ f, proj, avgZ, ndotl });
+    }
+    drawList.sort((a, b) => b.avgZ - a.avgZ);
+
+    for (const item of drawList) {
+      const { f, proj, ndotl } = item;
+      if (f.isScreen) {
+        const SW = screenCanvas.width, SH = screenCanvas.height;
+        drawTexturedTriangle(screenCanvas, proj[0], proj[1], proj[2], 0, 0, SW, 0, SW, SH);
+        drawTexturedTriangle(screenCanvas, proj[0], proj[2], proj[3], 0, 0, SW, SH, 0, SH);
+        continue;
+      }
+      if (f.isCoin) {
+        const CW = coinCanvas.width, CH = coinCanvas.height;
+        drawTexturedTriangle(coinCanvas, proj[0], proj[1], proj[2], 0, 0, CW, 0, CW, CH);
+        drawTexturedTriangle(coinCanvas, proj[0], proj[2], proj[3], 0, 0, CW, CH, 0, CH);
+        continue;
+      }
+
+      ctx.save();
+      ctx.globalAlpha = f.alpha ?? 1;
+      ctx.beginPath();
+      ctx.moveTo(proj[0][0], proj[0][1]);
+      for (let i = 1; i < proj.length; i++) ctx.lineTo(proj[i][0], proj[i][1]);
+      ctx.closePath();
+
+      if (f.unlit) {
+        ctx.fillStyle = f.color;
+      } else {
+        const diff = 0.56 + 0.48 * ndotl;
+        const spec = (f.spec || 0) * Math.pow(ndotl, 6) * 0.42;
+        ctx.fillStyle = shadeColor(f.color, diff, spec);
+      }
+      ctx.fill();
+
+      if (f.stroke) {
+        if (f.dash) ctx.setLineDash([5, 4]);
+        ctx.strokeStyle = f.stroke;
+        ctx.lineWidth = f.dash ? 1.3 : 0.8;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Draw soft silicone USB-C cable from pen tail -> cuff coupler -> vivo S60
+    if (state.showPhone) {
+      const pA = project(cableStart);
+      const pB = project([66, -7, 8]);
+      const pC = project(cuffJoint);
+      const pD = project([98, -8, 24]);
+      const pE = project(phonePort);
+
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#1f2937';
+      ctx.lineWidth = 4.2;
+      ctx.beginPath();
+      ctx.moveTo(pA[0], pA[1]);
+      ctx.quadraticCurveTo(pB[0], pB[1], pC[0], pC[1]);
+      ctx.quadraticCurveTo(pD[0], pD[1], pE[0], pE[1]);
+      ctx.stroke();
+
+      // Animated data packet pulse along USB cable during transfer
+      if (state.phase === 'usb_up' || state.phase === 'usb_dn') {
+        const t = state.phase === 'usb_up' ? state.packetPhase : (1 - state.packetPhase);
+        const px = pA[0] + (pE[0] - pA[0]) * t;
+        const py = pA[1] + (pE[1] - pA[1]) * t;
+        ctx.beginPath();
+        ctx.arc(px, py, 5.5, 0, Math.PI * 2);
+        ctx.fillStyle = state.phase === 'usb_up' ? '#38bdf8' : '#22c55e';
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Draw crisp floating callout labels
+    ctx.font = 'bold 11px "Microsoft YaHei", Consolas, sans-serif';
+    ctx.textAlign = 'center';
+    for (const lb of labels) {
+      const p = project(lb.pos);
+      const tw = ctx.measureText(lb.text).width + 12;
+      ctx.fillStyle = 'rgba(255,255,255,0.9)';
+      ctx.beginPath();
+      ctx.roundRect(p[0] - tw / 2, p[1] - 11, tw, 20, 5);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(23,25,29,0.14)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = lb.color;
+      ctx.fillText(lb.text, p[0], p[1] + 3);
+    }
+
+    requestAnimationFrame(render3D);
+  }
+
+  function updateStatusChip() {
+    const dot = document.getElementById('statusDot');
+    const txt = document.getElementById('statusText');
+    dot.className = 'dot' + (state.phase !== 'ready' ? ' busy' : '');
+    const msgs = {
+      ready:  'V4 USB-C 已直连 vivo S60 OTG (5V/500mA · 0丢包)',
+      af:     '按键1触发：补光LED点亮 + OV5640 单次自动对焦 (0x3022=0x03)...',
+      usb_up: 'SPV4 CRC32 帧经 USB-C 直传 vivo S60 (~0.25s)...',
+      ai:     'vivo S60 5G 直连 Qwen-VL 推理全页题目并渲染 16px 点阵...',
+      usb_dn: 'PENB 位图经 USB-C 秒回显至 0.96" IPS 屏...',
+    };
+    txt.textContent = msgs[state.phase];
+  }
+
+  // ======================== Pointer & UI Wiring ========================
+  let dragMode = null, lx = 0, ly = 0;
+  canvas3d.addEventListener('contextmenu', e => e.preventDefault());
+  canvas3d.addEventListener('pointerdown', e => {
+    dragMode = (e.button === 2 || e.shiftKey) ? 'pan' : 'orbit';
+    lx = e.clientX; ly = e.clientY;
+    canvas3d.setPointerCapture(e.pointerId);
+  });
+  canvas3d.addEventListener('pointermove', e => {
+    if (!dragMode) return;
+    const dx = e.clientX - lx, dy = e.clientY - ly;
+    lx = e.clientX; ly = e.clientY;
+    if (dragMode === 'orbit') {
+      state.yaw += dx * 0.008;
+      state.pitch = Math.max(-1.45, Math.min(1.52, state.pitch + dy * 0.008));
+    } else {
+      state.panX += dx; state.panY += dy;
+    }
+  });
+  canvas3d.addEventListener('pointerup', () => { dragMode = null; });
+  canvas3d.addEventListener('wheel', e => {
+    e.preventDefault();
+    state.zoom = Math.max(1.4, Math.min(6.0, state.zoom * (e.deltaY < 0 ? 1.09 : 0.92)));
+  }, { passive: false });
+
+  document.querySelectorAll('.pill').forEach(btn => {
+    btn.addEventListener('click', () => setPreset(btn.dataset.preset));
+  });
+  document.getElementById('sldExplode').addEventListener('input', e => {
+    state.explode = Number(e.target.value) / 100;
+    document.getElementById('valExplode').textContent = `${e.target.value}%`;
+  });
+  document.getElementById('chkXray').addEventListener('change', e => { state.xray = e.target.checked; });
+  document.getElementById('chkCoin').addEventListener('change', e => { state.showCoin = e.target.checked; });
+  document.getElementById('chkGhostV3').addEventListener('change', e => { state.showGhostV3 = e.target.checked; });
+  document.getElementById('chkPhone').addEventListener('change', e => { state.showPhone = e.target.checked; });
+  document.getElementById('chkLabels').addEventListener('change', e => { state.showLabels = e.target.checked; });
+
+  document.getElementById('btnShoot').addEventListener('click', () => {
+    state.phase = 'af'; state.phaseT = performance.now();
+    updateStatusChip(); renderPenScreen();
+  });
+  document.getElementById('btnToggle5mp').addEventListener('click', () => {
+    state.use5MP = !state.use5MP; renderPenScreen();
+  });
+  document.getElementById('btnPage').addEventListener('click', () => {
+    const fs = FONT_SIZES[state.fontIdx];
+    const step = 3 * (fs + 2) * 2;
+    const prev = state.scrollY;
+    state.scrollY += step;
+    renderPenScreen();
+    if (state.scrollY === prev) { state.scrollY = 0; renderPenScreen(); }
+  });
+  document.getElementById('btnFont').addEventListener('click', () => {
+    state.fontIdx = (state.fontIdx + 1) % 3;
+    state.scrollY = 0;
+    renderPenScreen();
+  });
+  document.getElementById('btnLed').addEventListener('click', () => {
+    state.ledOn = !state.ledOn;
+    document.getElementById('btnLed').textContent = state.ledOn ? '关闭补光' : '试亮补光';
+  });
+
+  drawScale2D();
+  renderPenScreen();
+  updateStatusChip();
+  requestAnimationFrame(render3D);
+})();
+</script>
+</body>
+</html>

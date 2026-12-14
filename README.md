@@ -1,12 +1,12 @@
-# be-full-marks · AI 视觉智能笔（V3 终版：OV5640 自动对焦 + 袖内 3.7V 直连 + 可打印 STL 外壳）
+# be-full-marks · AI 视觉智能笔（V5 终版：Ø16.5mm 真马克笔圆柱 + UVC 自动对焦 + vivo S60 直连）
 
-一支便携 DIY AI 视觉学习智能笔的完整工程方案、代码与可直接 3D 打印的外壳模型包，现已定型至 **V3 终版**：
-- **OV5640 AF 自动对焦（5MP + VCM，`8.5×8.5×7mm`）**：砍掉滞后手抖的实时取景框，按键 1 短按自动合焦抓拍（`10cm–∞`，近拍单题 / 抬高 25cm 拍多题均清晰），长按切换 `UXGA / 5MP`；拍完先拷 PSRAM 并立即释放 VCM + `0x3008` 软待机（`<5mA`）。
-- **袖内超薄 3.7V 直连供电（砍掉 MT3608 升压与 SS14）**：`603450` 1200mAh 超薄锂电 + 纯 `Type-C TP4056` 1A 充电保护板 + `OUT+` 物理总开关 + 4 段电量灯 + 袖口 `JST-PH 2.0` 防反接快拆 + `22–25cm` `24AWG` 超软硅胶线直连 XIAO `BAT+/BAT-`，关机可 1A 快充、零漏电、零飙压烧板风险。
-- **现成 4 个可打印 3D 外壳模型（`cad/*.stl`）**：笔壳 `135×25.5×21mm`（PETG/耐温树脂，M2 螺丝可拆盖）+ 并排超薄袖内盒 `82×40×10.5mm`（集成 20mm 魔术贴腕带环），全部 100% 封闭流形且已平放免支撑，直接上传三维猴即可打印。
-- **手机 2.4GHz 热点直连国内视觉大模型（零云服务器、无 VPN）**：安卓 Termux 跑 `pc_server/server.py`，自动旋正、锐化限宽 `≤2048px` 直连通义千问 `Qwen-VL-Plus/Max` 或豆包视觉，输出 `16px` 无抗锯齿点阵 `PENB` 位图流，笔端按 `3×(font_size+2)` 整行对齐翻页。
+一支**真正像一根标准白板笔/大头记号笔**的便携 DIY AI 视觉学习智能笔完整工程方案，现已定型至 **V5 真马克笔圆柱终版**（针对安卓 **vivo S60** 优化）：
+- **真马克笔圆柱体（`Ø16.5 × 140 mm`，横截面积比 V4 缩小 61%）**：彻底放弃塞在笔里的方形大主板，直径比标准一元硬币（`Ø25mm`）细整整 `8.5mm`，握感与普通白板笔/记号笔一致。
+- **`0.91" OLED 128×32` 窄条屏 + 条形 UVC 自动对焦摄像头（宽 `8–9mm`）**：纯黑自发光高对比度 OLED 每屏清晰显示 2 行 `14px` 点阵中文（整行对齐 0 腰斩）；5MP/8MP 自动对焦 UVC 摄像头以原生 USB 480Mbps 直连，对焦更快、不丢帧、不烤机。
+- **袖口无电池小胶囊（`64×24×11.5 mm`，轻如耳机线控）**：离笔 `25cm` 藏在袖口，内装 ¥5 `SL2.1A` 迷你 USB Hub 裸板 + ¥10 `ESP32-C3 SuperMini`（或 `RP2040-Zero`），无电池、无开关、无 Wi-Fi 干扰，合为一根 `1.0m` 超软 C-to-C 线由 vivo S60 OTG 一线供电与传数据。
+- **整机预算骤降至 ¥80 – ¥126**（砍掉 ¥95 的 XIAO Sense，3D 打印总体积仅约 `16 cm³`）。
 
-> 完整淘宝实查 BOM 链接、分阶段预算（整机实查约 **¥179–¥206**，Phase 1 三大件 **¥127–¥135**）、接线防呆与 2 周验收计划见 **[《V3改进报告与新采购方案.md》](./V3改进报告与新采购方案.md)**。
+> 完整采购清单、接线表与 vivo S60 部署指南见 **[《V5改进报告与新采购方案.md》](./V5改进报告与新采购方案.md)**；双击 **[ai-smart-pen-v5-3d-demo.html](./ai-smart-pen-v5-3d-demo.html)** 可直接离线查看 **Ø16.5mm 圆柱笔身 vs 一元硬币（Ø25mm）vs V4 方形砖块** 1:1 3D 对比。
 
 ---
 
@@ -14,67 +14,56 @@
 
 ```text
 be-full-marks/
-├── README.md                          # V3 项目总览与快速开始
-├── V3改进报告与新采购方案.md           # V3 终版方案、淘宝实查链接、精确预算与验收门控（主文档）
+├── README.md                          # V5 项目总览与快速开始
+├── V5改进报告与新采购方案.md           # V5 Ø16.5mm 真马克笔圆柱方案、BOM 与接线（主文档）
+├── ai-smart-pen-v5-3d-demo.html       # V5 离线 3D 展示（Ø16.5mm圆柱 vs 一元硬币 Ø25mm + 128×32 OLED模拟）
 ├── cad/
-│   ├── README_PRINT.md                # 嘉立创三维猴 / FDM 切片下单参数与配套螺丝清单
-│   ├── generate_v3_stl.mjs            # 参数化流形 STL 生成脚本（卡尺微调后 0.5s 重出全部模型）
-│   ├── v3_pen_bottom_shell.stl        # 笔体下壳 (135×25.5×10.5mm, OV5640镜头窗+S型卡槽+天线净空)
-│   ├── v3_pen_top_shell.stl           # 笔体上壳 (135×25.5×10.5mm, 窄屏窗+对准刻槽+按键顶筋)
-│   ├── v3_sleeve_pod_base.stl         # 袖内超薄盒底座 (并排布局 90×40×8.5mm 含腕带穿环)
-│   └── v3_sleeve_pod_lid.stl          # 袖内超薄盒顶盖 (82×40×3.0mm 含4段电量灯视窗)
+│   ├── README_PRINT.md                # V5 3D 打印下单参数（仅打印 v5_*.stl 4个小件）
+│   ├── generate_v5_stl.mjs            # V5 参数化真圆柱笔壳 + 袖口胶囊生成脚本（含8项3D防碰撞校验）
+│   ├── v5_pen_bottom_shell.stl        # V5 圆柱笔下壳 (Ø16.5×140mm半圆, 镜头/补光/出线)
+│   ├── v5_pen_top_shell.stl           # V5 圆柱笔上壳 (Ø16.5×140mm半圆, 0.91" OLED视窗/对准凹槽)
+│   ├── v5_cuff_capsule_base.stl       # V5 袖口无电池小胶囊底座 (64×24×8.5mm, SL2.1A + ESP32-C3)
+│   └── v5_cuff_capsule_lid.stl        # V5 袖口无电池小胶囊顶盖 (64×24×3.0mm)
 ├── firmware/
 │   └── smart_pen/
-│       ├── smart_pen.ino              # V3 固件 (OV5640 AF+秒待机、UXGA/5MP切换、整行翻页、80MHz L1待机)
-│       └── config.h                   # WiFiMulti、gatewayIP自动发现与无冲突 GPIO 引脚配置
+│       ├── smart_pen.ino              # V5 固件 (ESP32-C3/RP2040, SPV5 USB CDC, I2C 100kHz SSD1306 OLED)
+│       └── config.h                   # V5 引脚与 128×32 OLED/按键/补光配置
 ├── pc_server/
-│   ├── server.py                      # V3 异步服务端 (5MP锐化限宽、国内API直连、点阵字体检测、4000px PENB)
-│   ├── test_server.py                 # 离线 MOCK_MODE 自动化自测脚本
+│   ├── usb_bridge.py                  # V5/V4 USB 桥接主程序（V5 支持 UVC 抓拍 + SPV5 OLED 位图下发）
+│   ├── server.py                      # 视觉预处理、国内模型直连与 128×32 OLEB / 160×80 PENB 渲染核心
+│   ├── test_server.py                 # 离线 MOCK_MODE 全链路自测（覆盖 SPV5 128×32 + SPV4 160×80）
 │   ├── requirements.txt               # Python 依赖清单
 │   └── fonts/README.md                # 开源点阵字体放置说明
-├── ai-smart-pen-v2-3d-demo.html       # 交互式 3D 结构演示网页（离线单文件）
-├── V2改进报告与新采购方案.md           # [历史归档] V2 演进记录
-├── 可行性报告与开发计划.md             # [历史归档] V1 初版报告
-└── ai-smart-pen-3d-demo.html          # [历史归档] V1 3D 演示页面
+├── V4改进报告与新采购方案.md           # [历史归档] V4 方形有线直连版
+├── V3改进报告与新采购方案.md           # [历史归档] V3 Wi-Fi + 袖盒版
+└── ai-smart-pen-v4-3d-demo.html       # [历史归档] V4 3D 展示
 ```
-
----
-
-## V3 实查预算概览（整机约 ¥179 – ¥206）
-
-| 阶段 | 核心器件 | 实查预算 |
-| :--- | :--- | :---: |
-| **Phase 1 先买验证** | XIAO ESP32S3 Sense (¥90) + OV5640 AF 24P 50mm 排线 (¥31–¥33) + 窄版成品 0.96" IPS ≤14mm (¥4.5–¥8) | **¥127 – ¥135** |
-| **Phase 2 袖内 3.7V 供电盒** | 603450 1200mAh (¥6.3–¥8.9) + 纯 Type-C TP4056 (¥0.6–¥1.8) + 4段电量灯/开关 + PH2.0 快拆 + 24AWG 硅胶线 + 微动/470µF | **¥22 – ¥26** |
-| **Phase 3 3D 打印外壳与辅材** | 上传 `cad/*.stl` 打印黑色 PETG / 耐高温树脂（总计 35.7 cm³）+ M2×8 螺丝/20mm 腕带/细线 | **¥30 – ¥45** |
-| **整机合计** | — | **¥179 – ¥206** |
-
-> 完整淘宝链接与 SKU 核对要点见 [V3改进报告与新采购方案.md](./V3改进报告与新采购方案.md#42-v3-淘宝实查采购明细与精确预算整机约-179--206)。
 
 ---
 
 ## 快速开始
 
-### 1. 手机 Termux / PC 启动服务端（国内直连，无需 VPN）
+### 1. 离线验证与 PC 联调（UVC 摄像头 + ESP32-C3 串口）
 ```bash
 cd pc_server
 pip install -r requirements.txt
+# PC 连接真 UVC 摄像头抓拍时额外安装：pip install opencv-python
 
-# 离线自测（校验 5MP 预处理、自动旋正与 PENB 位图编码）
+# 离线自测（校验 SPV5 128×32 OLEB 位图、CRC32 帧协议、5MP 预处理）
 python test_server.py
 
-# 接入阿里云通义千问 Qwen-VL-Plus（或替换为豆包 1.5 Vision Pro）
+# 配置国内视觉大模型（通义千问 Qwen-VL-Plus 或豆包 1.5 Vision Pro）
 export VLM_BASE_URL="https://dashscope.aliyuncs.com/compatible-mode/v1"
 export VLM_API_KEY="sk-your-key"
 export VLM_MODEL="qwen-vl-plus"
-uvicorn server:app --host 0.0.0.0 --port 8000
+
+# 启动 V5 桥接（按笔身按键 1 自动从 UVC 摄像头抓拍并回显到 0.91" OLED）
+python usb_bridge.py --mode v5 --uvc-index 0
 ```
-访问 `http://<IP>:8000/health` 确认 `"cjk_font_ready": true` 即可（安卓 Termux 推荐放入 `pc_server/fonts/ChillBitmap_16px.ttf`）。
 
-### 2. 烧录 V3 固件
-1. **安全规范**：插 USB-C 烧录前务必拔开袖口 `JST-PH 2.0` 插头或关掉袖盒物理总开关。
-2. 编辑 `firmware/smart_pen/config.h` 填入手机 2.4GHz 热点账号密码（默认自动用 `WiFi.gatewayIP()` 定位手机）。
-3. Arduino IDE 选 **`XIAO_ESP32S3`** + **`PSRAM: OPI PSRAM`**，安装 `Adafruit GFX`、`Adafruit ST7735` 与 `ESP32_OV5640_AF` 库后烧录 `firmware/smart_pen/smart_pen.ino`。
+### 2. 烧录 V5 固件（袖口 `ESP32-C3 SuperMini`）
+1. Arduino IDE 选 **`ESP32C3 Dev Module`**，开启 **`USB CDC On Boot: Enabled`**。
+2. 安装 `Adafruit GFX Library` 与 `Adafruit SSD1306`（无需摄像头库、无需 Wi-Fi、无需 PSRAM），烧录 `firmware/smart_pen/smart_pen.ino`。
 
-### 3. 3D 打印外壳
-将 `cad/` 目录下的 4 个 `.stl` 文件直接上传至嘉立创三维猴，选**黑色耐高温树脂或 PETG**（免支撑）；收到实体器件后如需按卡尺微调尺寸，修改 `cad/generate_v3_stl.mjs` 并运行 `node cad/generate_v3_stl.mjs` 即可重新生成并校验流形。
+### 3. 3D 打印 V5 圆柱外壳
+**仅上传 `cad/v5_*.stl`（4 个小件，合计 ~16 cm³）** 至嘉立创三维猴，选黑色 PETG 或耐高温树脂（免支撑）；如需按实测卡尺微调，改 `cad/generate_v5_stl.mjs` 并运行 `node cad/generate_v5_stl.mjs`。

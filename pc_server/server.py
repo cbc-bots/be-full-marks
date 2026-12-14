@@ -1,15 +1,11 @@
-"""AI Smart Pen V3 HTTP Server (Android Termux / PC, Direct Domestic Vision API, No VPN).
+"""AI Smart Pen V4 Vision & PENB Bitmap Core (USB-C Wired Bridge + Optional HTTP Server).
 
 Features:
 - 5MP image preprocessing: auto-rotate -> contrast/sharpen -> cap long edge <=2048px (JPEG q=85)
 - Direct domestic OpenAI-compatible Vision API (Qwen-VL-Plus / Qwen-VL-Max / Doubao 1.5 Vision Pro)
 - Multi-question full-page compact index prompt ([1] [2] [3], up to 4000px PENB 1-bit bitmap)
 - Local bundled pixel-font discovery (pc_server/fonts/) exposed in /health to prevent Termux tofu boxes
-
-Run (Android Termux + Qwen-VL-Plus, No VPN):
-    VLM_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1 \
-    VLM_API_KEY=sk-xxx VLM_MODEL=qwen-vl-plus \
-    uvicorn server:app --host 0.0.0.0 --port 8000
+- Used directly in-process by usb_bridge.py (V4 wired USB-C OTG) or standalone via uvicorn HTTP
 """
 
 from __future__ import annotations
@@ -21,15 +17,25 @@ import struct
 import time
 from pathlib import Path
 
-import httpx
-from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import Response
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
+try:
+    import httpx
+except ImportError:  # Allow offline MOCK_MODE & unit checks without httpx installed
+    httpx = None  # type: ignore[assignment]
+
+try:
+    from fastapi import FastAPI, HTTPException, Query, Request
+    from fastapi.responses import Response
+except ImportError:  # Optional: V4 USB wired mode (usb_bridge.py) works without FastAPI/Rust build on Termux
+    FastAPI = None  # type: ignore[assignment]
+
 SCREEN_W = 160
+OLED_W = 128
 MAX_BITMAP_H = 4000
 MAX_UPLOAD_EDGE = int(os.getenv("MAX_UPLOAD_EDGE", "2048"))
-MAGIC = b"PENB"  # 4B magic + uint16 width + uint16 height + row-major 1-bit packed pixels
+MAGIC = b"PENB"       # V4 160x80 IPS: 4B magic + uint16 width + uint16 height + 1-bit pixels
+OLED_MAGIC = b"OLEB"  # V5 128x32 OLED: 4B magic + uint16 width + uint16 height + 1-bit pixels
 
 VLM_BASE_URL = os.getenv("VLM_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1").rstrip("/")
 VLM_API_KEY = os.getenv("VLM_API_KEY", "")
@@ -59,11 +65,11 @@ FONT_CANDIDATES = [
     "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
 ]
 
-app = FastAPI(title="AI Smart Pen V3 Server")
+app = FastAPI(title="AI Smart Pen V4 Server") if FastAPI is not None else None
 
 # shortcut: in-memory single-user cache; persist to SQLite if adding a mobile history screen
 _cache: dict[str, object] = {
-    "text": "V3 就绪：短按按键 1 自动对焦拍全页，长按切换 UXGA/5MP。",
+    "text": "V4 USB 就绪：短按按键 1 自动对焦拍全页，长按切换 UXGA/5MP。",
     "updated_at": 0.0,
     "last_latency_ms": 0,
 }
@@ -107,20 +113,27 @@ def wrap_text(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFont, m
     return lines or ["(空内容)"]
 
 
-def render_1bit_bitmap(text: str, font_size: int = 16, width: int = SCREEN_W) -> bytes:
-    """Render UTF-8 text into crisp non-antialiased 1-bit monochrome PENB bitmap."""
+def render_1bit_bitmap(
+    text: str,
+    font_size: int = 16,
+    width: int = SCREEN_W,
+    magic: bytes = MAGIC,
+    min_h: int = 80,
+) -> bytes:
+    """Render UTF-8 text into crisp non-antialiased 1-bit monochrome PENB/OLEB bitmap."""
     font_size = max(10, min(20, int(font_size)))
     font = load_pixel_font(font_size)
-    pad_x, pad_y = 3, 3
+    is_oled = width <= OLED_W
+    pad_x, pad_y = (1, 0) if is_oled else (3, 3)
     line_h = font_size + 2
-    usable_w = width - pad_x * 2 - 3  # reserve right 2px for firmware progress bar
+    usable_w = width - pad_x * 2 - (2 if is_oled else 3)
 
     probe = Image.new("1", (width, 16), 0)
     probe_draw = ImageDraw.Draw(probe)
     probe_draw.fontmode = "1"
     lines = wrap_text(probe_draw, text, font, usable_w)
 
-    height = min(MAX_BITMAP_H, max(80, pad_y * 2 + len(lines) * line_h))
+    height = min(MAX_BITMAP_H, max(min_h, pad_y * 2 + len(lines) * line_h))
     mono = Image.new("1", (width, height), 0)
     draw = ImageDraw.Draw(mono)
     draw.fontmode = "1"
@@ -132,7 +145,7 @@ def render_1bit_bitmap(text: str, font_size: int = 16, width: int = SCREEN_W) ->
         draw.text((pad_x, y), ln, fill=1, font=font)
         y += line_h
 
-    header = struct.pack("<4sHH", MAGIC, width, height)
+    header = struct.pack("<4sHH", magic, width, height)
     return header + mono.tobytes()
 
 
@@ -167,6 +180,8 @@ async def call_vision_llm(jpeg_bytes: bytes, prompt: str) -> str:
         )
     if not VLM_API_KEY:
         raise ValueError("Missing VLM_API_KEY")
+    if httpx is None:
+        raise RuntimeError("Missing httpx: run `pip install httpx`")
 
     b64 = base64.b64encode(jpeg_bytes).decode("ascii")
     payload = {
@@ -192,31 +207,21 @@ async def call_vision_llm(jpeg_bytes: bytes, prompt: str) -> str:
     return data["choices"][0]["message"]["content"].strip()
 
 
-@app.get("/health")
-def health() -> dict[str, object]:
-    font_path = resolve_font_path()
-    return {
-        "ok": True,
-        "version": "v3",
-        "mock_mode": MOCK_MODE,
-        "model": VLM_MODEL,
-        "font_path": font_path or "PIL_DEFAULT_ASCII_ONLY",
-        "cjk_font_ready": font_path is not None,
-        "cached_chars": len(str(_cache["text"])),
-        "last_latency_ms": _cache["last_latency_ms"],
-    }
+DEFAULT_CAPTURE_PROMPT = "请按从上到下顺序识别画面中的全部完整题目，并按格式给出答案与简短思路。"
 
 
-@app.post("/capture")
-async def capture(
-    request: Request,
-    font_size: int = Query(16, ge=10, le=20),
-    rotate: int = Query(DEFAULT_ROTATE_DEG),
-    prompt: str = Query("请按从上到下顺序识别画面中的全部完整题目，并按格式给出答案与简短思路。"),
-) -> Response:
-    jpeg_bytes = await request.body()
+async def process_capture_jpeg(
+    jpeg_bytes: bytes,
+    font_size: int = 16,
+    rotate: int = DEFAULT_ROTATE_DEG,
+    prompt: str = DEFAULT_CAPTURE_PROMPT,
+    width: int = SCREEN_W,
+    magic: bytes = MAGIC,
+    min_h: int = 80,
+) -> tuple[bytes, int, int]:
+    """Validate, preprocess, call domestic VLM, cache answer, and render 1-bit PENB/OLEB bitmap."""
     if len(jpeg_bytes) < 512 or not jpeg_bytes.startswith(b"\xff\xd8"):
-        raise HTTPException(status_code=400, detail="Expected valid JPEG payload")
+        raise ValueError("Expected valid JPEG payload")
 
     processed = preprocess_jpeg(jpeg_bytes, rotate)
 
@@ -229,25 +234,67 @@ async def capture(
     try:
         answer = await call_vision_llm(processed, prompt)
     except Exception as exc:  # noqa: BLE001
-        answer = f"模型调用失败：{type(exc).__name__}\n请检查手机 4G/5G 与国内 API Key 配置。"
+        answer = f"模型调用失败：{type(exc).__name__}\n请检查手机 5G/Wi-Fi 与国内 API Key 配置。"
     elapsed_ms = int((time.perf_counter() - t0) * 1000)
 
     _cache["text"] = answer
     _cache["updated_at"] = time.time()
     _cache["last_latency_ms"] = elapsed_ms
 
-    blob = render_1bit_bitmap(answer, font_size=font_size)
-    return Response(
-        content=blob,
-        media_type="application/octet-stream",
-        headers={"X-Latency-Ms": str(elapsed_ms), "X-Text-Len": str(len(answer))},
-    )
+    blob = render_1bit_bitmap(answer, font_size=font_size, width=width, magic=magic, min_h=min_h)
+    return blob, elapsed_ms, len(answer)
 
 
-@app.get("/render")
-def render_cached(font_size: int = Query(16, ge=10, le=20)) -> Response:
-    blob = render_1bit_bitmap(str(_cache["text"]), font_size=font_size)
-    return Response(content=blob, media_type="application/octet-stream")
+def render_cached_bitmap(
+    font_size: int = 16,
+    width: int = SCREEN_W,
+    magic: bytes = MAGIC,
+    min_h: int = 80,
+) -> bytes:
+    return render_1bit_bitmap(str(_cache["text"]), font_size=font_size, width=width, magic=magic, min_h=min_h)
+
+
+if app is not None:
+    @app.get("/health")
+    def health() -> dict[str, object]:
+        font_path = resolve_font_path()
+        return {
+            "ok": True,
+            "version": "v4",
+            "mock_mode": MOCK_MODE,
+            "model": VLM_MODEL,
+            "font_path": font_path or "PIL_DEFAULT_ASCII_ONLY",
+            "cjk_font_ready": font_path is not None,
+            "cached_chars": len(str(_cache["text"])),
+            "last_latency_ms": _cache["last_latency_ms"],
+        }
+
+
+    @app.post("/capture")
+    async def capture(
+        request: Request,
+        font_size: int = Query(16, ge=10, le=20),
+        rotate: int = Query(DEFAULT_ROTATE_DEG),
+        prompt: str = Query(DEFAULT_CAPTURE_PROMPT),
+    ) -> Response:
+        jpeg_bytes = await request.body()
+        try:
+            blob, elapsed_ms, text_len = await process_capture_jpeg(
+                jpeg_bytes, font_size=font_size, rotate=rotate, prompt=prompt
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return Response(
+            content=blob,
+            media_type="application/octet-stream",
+            headers={"X-Latency-Ms": str(elapsed_ms), "X-Text-Len": str(text_len)},
+        )
+
+
+    @app.get("/render")
+    def render_cached(font_size: int = Query(16, ge=10, le=20)) -> Response:
+        blob = render_cached_bitmap(font_size=font_size)
+        return Response(content=blob, media_type="application/octet-stream")
 
 
 if __name__ == "__main__":
