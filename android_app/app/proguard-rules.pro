@@ -1,0 +1,5 @@
+-keep class com.herohan.uvcapp.** { *; }
+-keep class com.serenegiant.usb.** { *; }
+-keepclassmembers class * implements com.serenegiant.usb.IFrameCallback { *; }
+-keepclassmembers class * implements com.serenegiant.usb.IStillImageCallback { *; }
+-keep class com.hoho.android.usbserial.** { *; }

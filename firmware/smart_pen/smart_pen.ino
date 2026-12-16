@@ -1,11 +1,11 @@
 /*
  * AI Smart Pen V5 Firmware (Ø16.5mm Cylindrical Marker Pen + UVC Autofocus + 0.91" OLED 128x32)
  * Hardware: Cuff Capsule (SL2.1A USB Hub + ESP32-C3 SuperMini / RP2040-Zero)
- *           + 25cm cable to Pen (0.91" OLED 128x32 I2C + 2x micro-switches + fill LED + UVC AF Cam)
+ *           + 25cm cable to Pen (0.91" OLED 128x32 I2C + 2x micro-switches + UVC AF Cam)
  *
  * Key V5 Architecture:
  * - UVC autofocus camera streams directly via SL2.1A USB Hub to vivo S60 / PC (480Mbps, zero ESP32 bottleneck)
- * - This MCU ONLY handles buttons, fill-LED, and 0.91" OLED 128x32 via 100kHz I2C
+ * - This MCU ONLY handles buttons and 0.91" OLED 128x32 via 100kHz I2C
  * - Speaks lightweight SPV5 CRC32 binary frames over native USB CDC:
  *     Pen -> Host: CMD_TRIGGER_CAPTURE (2B) / CMD_RENDER (1B) / CMD_PING (0B)
  *     Host -> Pen: CMD_OLEB_OK ("OLEB" + w=128 + h + 1-bit bitmap, ~4-10KB, <10ms transfer)
@@ -42,15 +42,7 @@ static bool    g_standby = false;
 static unsigned long g_lastActivityMs = 0;
 static unsigned long g_lastAutoStepMs = 0;
 
-// ======================== Display & Fill LED Helpers ========================
-
-inline void setFillLed(bool on) {
-#if ENABLE_FILL_LED
-  digitalWrite(PIN_FILL_LED, on ? HIGH : LOW);
-#else
-  (void)on;
-#endif
-}
+// ======================== Display Helpers ========================
 
 void setOledSleep(bool sleepOn) {
   oled.ssd1306_command(sleepOn ? SSD1306_DISPLAYOFF : SSD1306_DISPLAYON);
@@ -268,20 +260,17 @@ bool pingHost(char* infoBuf, size_t infoMax) {
 
 void handleTriggerCapture() {
   g_autoScroll = false;
-  setFillLed(true);
   showStatus(g_hdMode ? "UVC HD Shoot..." : "UVC AF Shoot...", "Hold steady...");
 
   usbDrainRx();
   uint8_t meta[2] = { FONT_SIZES[g_fontIdx], (uint8_t)(g_hdMode ? 1 : 0) };
   if (!usbSendFrame(CMD_TRIGGER_CAPTURE, meta, sizeof(meta))) {
-    setFillLed(false);
     showStatus("USB Send Err", "Check OTG Cable");
     return;
   }
 
   uint8_t* rxBuf = (uint8_t*)malloc(MAX_BITMAP_BYTES);
   if (!rxBuf) {
-    setFillLed(false);
     showStatus("SRAM Alloc Err");
     return;
   }
@@ -289,7 +278,6 @@ void handleTriggerCapture() {
   uint8_t respCmd = 0;
   size_t respLen = 0;
   bool got = usbReadFrame(respCmd, rxBuf, MAX_BITMAP_BYTES, respLen, USB_RESP_TIMEOUT_MS);
-  setFillLed(false);
 
   if (!got) {
     showStatus("Phone No Reply", "Open UVC Bridge");
@@ -339,7 +327,6 @@ void enterStandby() {
   if (g_standby) return;
   g_standby = true;
   g_autoScroll = false;
-  setFillLed(false);
   setOledSleep(true);
 }
 
@@ -422,12 +409,14 @@ void setup() {
   Serial.begin(USB_BAUD_RATE);
   pinMode(PIN_BTN_SHOOT, INPUT_PULLUP);
   pinMode(PIN_BTN_SCROLL, INPUT_PULLUP);
-#if ENABLE_FILL_LED
-  pinMode(PIN_FILL_LED, OUTPUT);
-  setFillLed(false);
-#endif
 
+#ifdef ARDUINO_ARCH_RP2040
+  Wire.setSDA(PIN_OLED_SDA);
+  Wire.setSCL(PIN_OLED_SCL);
+  Wire.begin();
+#else
   Wire.begin(PIN_OLED_SDA, PIN_OLED_SCL);
+#endif
   Wire.setClock(OLED_I2C_CLOCK_HZ);
   oled.begin(SSD1306_SWITCHCAPVCC, OLED_I2C_ADDR);
   oled.setRotation(0);

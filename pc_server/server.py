@@ -33,6 +33,7 @@ except ImportError:  # Optional: V4 USB wired mode (usb_bridge.py) works without
 SCREEN_W = 160
 OLED_W = 128
 MAX_BITMAP_H = 4000
+MAX_OLED_H = 3000
 MAX_UPLOAD_EDGE = int(os.getenv("MAX_UPLOAD_EDGE", "2048"))
 MAGIC = b"PENB"       # V4 160x80 IPS: 4B magic + uint16 width + uint16 height + 1-bit pixels
 OLED_MAGIC = b"OLEB"  # V5 128x32 OLED: 4B magic + uint16 width + uint16 height + 1-bit pixels
@@ -61,15 +62,17 @@ FONT_CANDIDATES = [
     r"C:\Windows\Fonts\msyh.ttc",
     "/data/data/com.termux/files/usr/share/fonts/TTF/unifont.ttf",
     "/system/fonts/NotoSansCJK-Regular.ttc",
+    "/system/fonts/NotoSansSC-Regular.otf",
+    "/system/fonts/DroidSansFallback.ttf",
     "/System/Library/Fonts/PingFang.ttc",
     "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
 ]
 
-app = FastAPI(title="AI Smart Pen V4 Server") if FastAPI is not None else None
+app = FastAPI(title="AI Smart Pen V5 Server") if FastAPI is not None else None
 
 # shortcut: in-memory single-user cache; persist to SQLite if adding a mobile history screen
 _cache: dict[str, object] = {
-    "text": "V4 USB 就绪：短按按键 1 自动对焦拍全页，长按切换 UXGA/5MP。",
+    "text": "V5 USB 就绪：短按按键 1 触发 UVC 自动对焦拍全页，长按切换标准/HD 模式。",
     "updated_at": 0.0,
     "last_latency_ms": 0,
 }
@@ -133,7 +136,8 @@ def render_1bit_bitmap(
     probe_draw.fontmode = "1"
     lines = wrap_text(probe_draw, text, font, usable_w)
 
-    height = min(MAX_BITMAP_H, max(min_h, pad_y * 2 + len(lines) * line_h))
+    max_h = MAX_OLED_H if is_oled else MAX_BITMAP_H
+    height = min(max_h, max(min_h, pad_y * 2 + len(lines) * line_h))
     mono = Image.new("1", (width, height), 0)
     draw = ImageDraw.Draw(mono)
     draw.fontmode = "1"
@@ -200,7 +204,7 @@ async def call_vision_llm(jpeg_bytes: bytes, prompt: str) -> str:
         ],
     }
     headers = {"Authorization": f"Bearer {VLM_API_KEY}"}
-    async with httpx.AsyncClient(timeout=45.0) as client:
+    async with httpx.AsyncClient(timeout=30.0) as client:
         resp = await client.post(f"{VLM_BASE_URL}/chat/completions", json=payload, headers=headers)
         resp.raise_for_status()
         data = resp.json()
@@ -260,7 +264,7 @@ if app is not None:
         font_path = resolve_font_path()
         return {
             "ok": True,
-            "version": "v4",
+            "version": "v5",
             "mock_mode": MOCK_MODE,
             "model": VLM_MODEL,
             "font_path": font_path or "PIL_DEFAULT_ASCII_ONLY",

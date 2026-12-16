@@ -1,4 +1,4 @@
-"""Self-check for AI Smart Pen V4 (SPV4 USB CDC protocol + server.py in MOCK_MODE)."""
+"""Self-check for AI Smart Pen V5/V4 (SPV5 + SPV4 USB CDC protocol + server.py in MOCK_MODE)."""
 
 from __future__ import annotations
 
@@ -60,7 +60,8 @@ class LoopbackTransport:
         pass
 
 
-def test_http_api(jpg: bytes) -> None:
+def test_http_api(jpg: bytes | None = None) -> None:
+    jpg = jpg or make_dummy_5mp_jpeg()
     if server.app is None:
         print("SKIP HTTP V4: fastapi not installed (optional for V4 USB wired mode)")
         return
@@ -70,7 +71,7 @@ def test_http_api(jpg: bytes) -> None:
 
     r = client.get("/health")
     data = r.json()
-    assert r.status_code == 200 and data["ok"] is True and data["version"] == "v4"
+    assert r.status_code == 200 and data["ok"] is True and data["version"] == "v5"
     assert "font_path" in data
 
     bad = client.post("/capture", content=b"not-a-jpeg")
@@ -89,7 +90,8 @@ def test_http_api(jpg: bytes) -> None:
     print(f"PASS HTTP V4: /health (font={data['font_path']}), /capture 5MP ({w16}x{h16}), /render (12px={h12}, 16px={h16_cached})")
 
 
-def test_usb_spv4_protocol(jpg: bytes) -> None:
+def test_usb_spv4_protocol(jpg: bytes | None = None) -> None:
+    jpg = jpg or make_dummy_5mp_jpeg()
     # 1. Noise-resilient framing + PING -> PONG
     stream = b"ESP-ROM:esp32s3 boot noise\r\n" + usb_bridge.pack_frame(usb_bridge.CMD_PING)
     tr = LoopbackTransport(stream)
@@ -154,12 +156,22 @@ def test_usb_spv5_protocol() -> None:
     rcmd, oleb = asyncio.run(usb_bridge.handle_frame(cmd, payload, mode="v5"))
     assert rcmd == usb_bridge.CMD_OLEB_OK
     w, h, _ = parse_oleb(oleb)
+    assert len(oleb) <= 49152, f"OLEB payload {len(oleb)} exceeds firmware MAX_BITMAP_BYTES"
 
-    # 3. V5 12px cached re-render
+    # 3. V5 12px cached re-render & OLED height cap <= MAX_OLED_H (48008B <= 49152B)
     rcmd12, oleb12 = asyncio.run(usb_bridge.handle_frame(usb_bridge.CMD_RENDER, bytes([12]), mode="v5"))
     assert rcmd12 == usb_bridge.CMD_OLEB_OK
     _, h12, _ = parse_oleb(oleb12)
     assert h >= h12
+
+    long_oleb = server.render_1bit_bitmap("测试" * 2000, font_size=14, width=server.OLED_W, magic=server.OLED_MAGIC, min_h=32)
+    _, long_h, _ = parse_oleb(long_oleb)
+    assert long_h <= server.MAX_OLED_H and len(long_oleb) <= 49152
+
+    if server.resolve_font_path() is not None:
+        zh_oleb = server.render_1bit_bitmap("答案：概率", font_size=14, width=server.OLED_W, magic=server.OLED_MAGIC, min_h=32)
+        _, _, zh_pix = parse_oleb(zh_oleb)
+        assert any(b != 0 for b in zh_pix)
     print(f"PASS USB SPV5: noise-sync PING/PONG, UVC TRIGGER ({w}x{h} OLEB), RENDER (12px={h12})")
 
 

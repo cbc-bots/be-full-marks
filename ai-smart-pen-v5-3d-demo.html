@@ -188,7 +188,7 @@
       <button class="pill" data-preset="endview">截面 vs 一元硬币</button>
       <button class="pill" data-preset="top">俯视实寸对比</button>
       <button class="pill" data-preset="exploded">结构炸裂</button>
-      <button class="pill" data-preset="bottom">底部镜头/补光</button>
+      <button class="pill" data-preset="bottom">底部镜头</button>
       <button class="pill" data-preset="phone">vivo S60 全链路</button>
     </div>
   </header>
@@ -203,7 +203,7 @@
           <span id="statusText">V5 真马克笔圆柱 · Ø16.5mm（比一元硬币细 8.5mm！）</span>
         </div>
         <div class="status-chip" style="font-family:var(--mono);font-size:11px;color:var(--ink-muted)">
-          笔身直径 Ø16.5mm ≈ 标准白板笔 · 横截面积比 V4 缩减 61% · 整机预算 ¥80–¥126
+          笔身直径 Ø16.5mm ≈ 标准白板笔 · 横截面积比 V4 缩减 61% · 整机预算 ¥87–¥142
         </div>
       </div>
 
@@ -245,7 +245,7 @@
             </div>
             <div class="metric">
               <div class="k">整机预算</div>
-              <div class="v">¥80–126</div>
+              <div class="v">¥87–142</div>
               <div class="d">省掉¥95主板</div>
             </div>
           </div>
@@ -264,9 +264,8 @@
           <button class="action-btn primary" id="btnShoot">按键1：触发 UVC 拍照</button>
           <button class="action-btn" id="btnPage">按键2：整行下翻 (+1行)</button>
         </div>
-        <div class="btn-row three">
+        <div class="btn-row">
           <button class="action-btn" id="btnFont">长按：切 14/12px</button>
-          <button class="action-btn" id="btnLed">试亮补光</button>
           <button class="action-btn" id="btnReset">回到顶部</button>
         </div>
       </div>
@@ -285,7 +284,7 @@
             <tr><td>与一元硬币比</td><td class="old">比硬币还宽</td><td class="good">比硬币细 8.5mm</td></tr>
             <tr><td>摄像头</td><td class="old">DVP 需载AF微码</td><td class="good">UVC 5/8MP 免驱AF</td></tr>
             <tr><td>屏幕</td><td class="old">0.96" IPS (14mm)</td><td class="good">0.91" OLED (12mm)</td></tr>
-            <tr><td>总成本</td><td class="mono old">¥162–¥189</td><td class="mono good">¥80–¥126</td></tr>
+            <tr><td>总成本</td><td class="mono old">¥162–¥189</td><td class="mono good">¥87–¥142</td></tr>
           </tbody>
         </table>
       </div>
@@ -295,8 +294,8 @@
           <span class="sec-title">为什么能瘦到标准白板笔大小？</span>
         </div>
         <ul class="note-list">
-          <li><strong>拿掉最大累赘：</strong>把宽 17.8mm、双层高 11.5mm 的 XIAO Sense 移出笔体，改由袖口离笔 25cm 的 <strong>无电池小胶囊（64×24×11.5mm）</strong> 承载 ¥5 USB Hub + ¥10 ESP32-C3。</li>
-          <li><strong>笔内只剩极细三件套：</strong>宽 8–9mm 条形 UVC 自动对焦摄像头 + 宽 12mm 的 0.91" OLED（仅 4 线 I2C）+ 2 颗侧微动与补光灯，轻松塞进 Ø14mm 内腔！</li>
+          <li><strong>拿掉最大累赘：</strong>把宽 17.8mm、双层高 11.5mm 的 XIAO Sense 移出笔体，改由袖口离笔 25cm 的 <strong>无电池小胶囊（74×24×11.5mm）</strong> 承载 ¥5 USB Hub + ¥10 ESP32-C3 + 5.1kΩ Type-C。</li>
+          <li><strong>笔内只剩极细三件套：</strong>宽 8–9mm 条形 UVC 自动对焦摄像头 + 宽 12mm 的 0.91" OLED（仅 4 线 I2C）+ 2 颗侧微动，轻松塞进 Ø14mm 内腔！</li>
         </ul>
       </div>
     </aside>
@@ -369,7 +368,6 @@
     scrollLine: 0,
     phase: 'ready', // ready | uvc | ai | oleb
     phaseT: 0,
-    ledOn: false,
     pkt: 0,
   };
   const FONT_SIZES = [12, 14];
@@ -524,7 +522,7 @@
 
     if (state.phase === 'uvc') {
       octx.fillStyle = '#ffffff'; octx.font = 'bold 30px Consolas, "Microsoft YaHei", sans-serif';
-      octx.fillText('UVC AF 补光抓拍...', 10, 42);
+      octx.fillText('UVC AF 自动对焦抓拍...', 10, 42);
       octx.fillStyle = '#bae6fd'; octx.font = '24px Consolas, "Microsoft YaHei", sans-serif';
       octx.fillText('480Mbps 直通 vivo S60', 10, 78);
     } else if (state.phase === 'ai' || state.phase === 'oleb') {
@@ -685,18 +683,14 @@
       isOled: true
     });
 
-    // 3. Slim UVC Autofocus Camera Bar (cadX=68..106 -> x=-2..+36, 38 x 9.0 x 6.5 mm) + Fill LED (x=+6)
+    // 3. Slim UVC Autofocus Camera Bar (cadX=68..106 -> x=-2..+36, 38 x 9.0 x 6.5 mm)
     const camY = -2.2 + botY * 0.45;
     addBox(faces, 17.0, camY, 0, 38.0, 1.4, 9.0, '#1e3a5f', { stroke: 'rgba(255,255,255,0.16)' });
     addBox(faces, 17.0, camY - 3.2, 0, 8.5, 5.4, 8.5, '#11141a', { spec: 0.35 });
     addCylinder(faces, 17.0, camY - 6.1, 0, 3.1, 1.2, 16, 'y', '#334155', { capColor: '#0c4a6e', spec: 0.72 });
-    // Fill-LED (cadX=76 -> x=+6)
-    const ledLit = state.ledOn || state.phase === 'uvc';
-    addCylinder(faces, 6.0, -7.8 + botY * 0.9, 0, 1.6, 1.4, 12, 'y',
-      ledLit ? '#fef08a' : '#cbd5e1', { capColor: ledLit ? '#fde047' : '#e2e8f0', unlit: ledLit });
 
-    // 4. Two Side Micro-Switches (+Z face: Button 2 x=-11, Button 1 x=+43)
-    for (const [bx, col] of [[-11, '#e2e8f0'], [43, '#d9532f']]) {
+    // 4. Two Side Micro-Switches (+Z face: Button 2 x=-7, Button 1 x=+43)
+    for (const [bx, col] of [[-7, '#e2e8f0'], [43, '#d9532f']]) {
       addBox(faces, bx, botY * 0.25, 6.8, 6.0, 3.0, 3.0, '#475569', { spec: 0.35 });
       addBox(faces, bx, botY * 0.25, 8.5, 3.0, 2.0, 1.1, col, { spec: 0.4 });
     }
@@ -744,12 +738,12 @@
       }
     }
 
-    // 7. Battery-Free Cuff Inline Capsule (64 x 11.5 x 24 mm) + vivo S60 Phone
+    // 7. Battery-Free Cuff Inline Capsule (74 x 11.5 x 24 mm) + vivo S60 Phone
     const penTail = [70, 0, 0];
     const cuffPos = [122, -4, 16];
     const phonePos = [192, -5, 36];
     if (state.showPhone) {
-      addBox(faces, cuffPos[0], cuffPos[1], cuffPos[2], 64, 11.5, 24, '#272e3a', {
+      addBox(faces, cuffPos[0], cuffPos[1], cuffPos[2], 74, 11.5, 24, '#272e3a', {
         alpha: state.xray ? 0.28 : 0.96, stroke: 'rgba(255,255,255,0.14)', spec: 0.3
       });
       // Inside cuff capsule: SL2.1A USB Hub + ESP32-C3 SuperMini
@@ -779,8 +773,8 @@
 
     return {
       faces, labels, penTail,
-      cuffIn: [cuffPos[0] - 32, cuffPos[1], cuffPos[2]],
-      cuffOut: [cuffPos[0] + 32, cuffPos[1], cuffPos[2]],
+      cuffIn: [cuffPos[0] - 37, cuffPos[1], cuffPos[2]],
+      cuffOut: [cuffPos[0] + 37, cuffPos[1], cuffPos[2]],
       phonePort: [phonePos[0] - 23, phonePos[1], phonePos[2] - 10],
     };
   }
@@ -922,7 +916,7 @@
     dot.className = 'dot' + (state.phase !== 'ready' ? ' busy' : '');
     const m = {
       ready: 'V5 真马克笔圆柱 · Ø16.5mm（比一元硬币细 8.5mm！）',
-      uvc:   '补光点亮 → 条形 UVC 自动对焦抓拍 480Mbps 直传 vivo S60...',
+      uvc:   '条形 UVC 自动对焦抓拍 480Mbps 直传 vivo S60...',
       ai:    'vivo S60 5G 直连 Qwen-VL 解析全页并渲染 128×32 OLEB 点阵...',
       oleb:  'SPV5 回传 6KB 点阵位图（<10ms）刷新 0.91" OLED...',
     };
@@ -973,10 +967,6 @@
   });
   document.getElementById('btnFont').addEventListener('click', () => {
     state.fontIdx = (state.fontIdx + 1) % 2; state.scrollLine = 0; renderOled();
-  });
-  document.getElementById('btnLed').addEventListener('click', () => {
-    state.ledOn = !state.ledOn;
-    document.getElementById('btnLed').textContent = state.ledOn ? '关闭补光' : '试亮补光';
   });
   document.getElementById('btnReset').addEventListener('click', () => {
     state.scrollLine = 0; renderOled();

@@ -11,11 +11,9 @@
 #define USB_RESP_TIMEOUT_MS  45000UL
 
 // ======================== 6-Wire Control Bundle to Ø16.5mm Pen ========================
-// Runs 25cm alongside the UVC camera's shielded 4-wire USB cable inside Ø3.5mm black sleeve
+// Runs 25cm (3V3, GND, SDA, SCL, BTN1, BTN2) alongside the UVC camera's 4-wire USB cable inside Ø5-6mm black sleeve
 #define PIN_BTN_SHOOT        0     // Button 1: Short=Trigger UVC Shoot, Long(>=0.8s)=Toggle HD, Standby=Wake
 #define PIN_BTN_SCROLL       1     // Button 2: Short=1-Line Aligned Scroll, Double=AutoScroll, Long=Font(14/12px)
-#define ENABLE_FILL_LED      true
-#define PIN_FILL_LED         2     // Optional 3mm warm-white LED (via 220ohm) to eliminate hand shadow
 
 #define PIN_OLED_SDA         4     // 0.91" OLED 128x32 SSD1306 I2C SDA
 #define PIN_OLED_SCL         5     // 0.91" OLED 128x32 SSD1306 I2C SCL

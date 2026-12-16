@@ -1,14 +1,14 @@
-"""AI Smart Pen V4 USB-C OTG Bridge (Android vivo S60 Termux + PC).
+"""AI Smart Pen V5/V4 USB-C OTG Bridge (Android vivo S60 Termux + PC).
 
-Speaks the SPV4 binary CRC32 framed protocol directly over ESP32-S3 native USB CDC
+Speaks the SPV5 (V5: UVC + ESP32-C3/RP2040) / SPV4 binary CRC32 framed protocol over native USB CDC
 and invokes server.py vision/rendering in-process (single command, zero Wi-Fi/hotspot):
 
   PC usage:
-      python usb_bridge.py --port COM5            # or omit --port to auto-detect ESP32-S3 (VID 0x303A)
+      python usb_bridge.py --mode v5 --uvc-index 0   # omit --port to auto-detect ESP32-C3/S3/RP2040
 
   Android vivo S60 (Termux + Termux:API, no root):
       DEV=$(termux-usb -l | tr -d '[]" \\n' | cut -d',' -f1)
-      termux-usb -r -e "python usb_bridge.py --termux-fd" "$DEV"
+      termux-usb -r -e "python usb_bridge.py --mode v5 --termux-fd" "$DEV"
 """
 
 from __future__ import annotations
@@ -114,6 +114,7 @@ def capture_uvc_jpeg(uvc_index: int = 0, hd: bool = False) -> bytes:
     if not cap.isOpened():
         raise RuntimeError(f"Cannot open UVC camera index {uvc_index}")
     try:
+        cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, 2592 if hd else 1600)
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 1944 if hd else 1200)
         cap.set(cv2.CAP_PROP_AUTOFOCUS, 1)
@@ -163,7 +164,7 @@ async def handle_frame(
             print(f"[V5 UVC CAPTURE] {len(jpg)//1024}KB -> {text_len} chars in {elapsed_ms}ms (OLEB {len(blob)}B)")
             return CMD_OLEB_OK, blob
         except Exception as exc:  # noqa: BLE001
-            return CMD_ERR, str(exc)[:32].encode("utf-8")
+            return CMD_ERR, str(exc).encode("ascii", errors="replace")[:20]
 
     if cmd == CMD_CAPTURE:
         if len(payload) < 2:
@@ -177,8 +178,8 @@ async def handle_frame(
             )
             print(f"[V4 CAPTURE] {len(jpg)//1024}KB -> {text_len} chars in {elapsed_ms}ms (PENB {len(blob)}B)")
             return CMD_PENB_OK, blob
-        except ValueError as exc:
-            return CMD_ERR, str(exc)[:40].encode("utf-8")
+        except Exception as exc:  # noqa: BLE001
+            return CMD_ERR, str(exc).encode("ascii", errors="replace")[:40]
 
     if cmd == CMD_RENDER:
         font_size = max(10, min(20, payload[0])) if payload else (14 if is_v5 else 16)
@@ -221,10 +222,10 @@ def auto_find_esp32_port() -> str:
 
     ports = list(list_ports.comports())
     for p in ports:
-        if p.vid == 0x303A:  # Espressif native USB VID
+        if p.vid in (0x303A, 0x2E8A):  # Espressif (ESP32-C3/S3) or Raspberry Pi RP2040 native USB VID
             return p.device
     avail = ", ".join(f"{p.device}({p.description})" for p in ports) or "none"
-    raise RuntimeError(f"No Espressif ESP32-S3 USB port found (available: {avail}). Pass --port explicitly.")
+    raise RuntimeError(f"No ESP32-C3/S3/RP2040 USB port found (available: {avail}). Pass --port explicitly.")
 
 
 # ======================== Transport 2: Android vivo S60 Termux (libusb fd, No Root) ========================
@@ -355,6 +356,8 @@ async def serve_loop(transport: ByteTransport, *, mode: str = "v5", uvc_index: i
     magic = FRAME_MAGIC_V5 if mode == "v5" else FRAME_MAGIC_V4
     font_path = server.resolve_font_path()
     print(f"[{mode.upper()} BRIDGE] Model={server.VLM_MODEL} | Mock={server.MOCK_MODE} | Font={font_path or 'MISSING_CJK_FONT!'}")
+    if font_path is None:
+        print("[WARN] No CJK font found; place a .ttf/.otf pixel font in pc_server/fonts/ to avoid garbled Chinese on OLED.")
     print(f"[{mode.upper()} BRIDGE] Listening for {magic.decode()} frames (Ctrl+C to stop)...")
     grabber = lambda hd: capture_uvc_jpeg(uvc_index, hd)
     while True:

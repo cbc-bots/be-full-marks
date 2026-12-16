@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Espressif ESP32-C3/S3 native USB VID (0x303A = 12346) -->
+    <usb-device vendor-id="12346" />
+    <!-- Raspberry Pi RP2040 native USB VID (0x2E8A = 11914) -->
+    <usb-device vendor-id="11914" />
+    <!-- Standard USB Video Class (UVC) camera (class 0x0E = 14) -->
+    <usb-device class="14" />
+</resources>

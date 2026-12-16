@@ -1,19 +1,19 @@
 /**
  * Parametric Watertight Binary STL Generator for AI Smart Pen V5 (True Cylindrical Marker Pen).
  *
- * Pen Body:   TRUE SMOOTH CYLINDER Ø16.5 x 140.0 mm (36-segment polar-grid shell, conical nib,
+ * Pen Body:   TRUE SMOOTH CYLINDER Ø16.5 x 140.0 mm (48-segment polar-grid shell, conical nib,
  *             wall 1.25mm, inner Ø14.0mm — same thickness as a standard whiteboard/permanent marker,
  *             61% smaller cross-section than V4!).
- * Cuff Pod:   Slim battery-free inline capsule 58.0 x 24.0 x 11.5 mm (SL2.1A Hub + ESP32-C3 SuperMini).
+ * Cuff Pod:   Slim battery-free inline capsule 74.0 x 24.0 x 11.5 mm (SL2.1A Hub + ESP32-C3 SuperMini + Type-C 5.1k).
  *
- * Every mesh is mathematically verified 100% watertight 2-manifold (openEdges === 0) AND passes
- * 8 automated 3D hardware keepout collision checks.
+ * Every mesh is mathematically verified 100% watertight 2-manifold (openEdges === 0), outward-oriented (signedVol > 0),
+ * AND passes 8 automated 3D hardware keepout + pairwise collision checks.
  *
  * Outputs (in ./cad/):
- *   1. v5_pen_bottom_shell.stl   (Ø16.5 x 140mm lower half-cylinder, UVC lens + fill LED + buttons)
+ *   1. v5_pen_bottom_shell.stl   (Ø16.5 x 140mm lower half-cylinder, UVC lens + buttons)
  *   2. v5_pen_top_shell.stl      (Ø16.5 x 140mm upper half-cylinder, 0.91" OLED window + aiming groove)
- *   3. v5_cuff_capsule_base.stl  (58.0 x 24.0 x 8.5 mm inline capsule base)
- *   4. v5_cuff_capsule_lid.stl   (58.0 x 24.0 x 3.0 mm inline capsule lid)
+ *   3. v5_cuff_capsule_base.stl  (74.0 x 24.0 x 8.5 mm inline capsule base)
+ *   4. v5_cuff_capsule_lid.stl   (74.0 x 24.0 x 3.0 mm inline capsule lid)
  */
 
 import fs from 'node:fs';
@@ -40,8 +40,8 @@ function outerRadiusAtX(x) {
 function buildHalfCylinder(isTop) {
   // Non-uniform X slices aligned to exact feature boundaries for crisp cutouts
   const xKnots = [
-    0, 2, 4, 7, 10, 14, 18, 21, 27, 35, 43, 51, 56, 59, 62, 68,
-    74, 78, 82.5, 86.3, 87.7, 91.5, 98, 106, 110, 116, 124, 132, 136, 140,
+    0, 2, 4, 7, 10, 14, 18, 21, 27, 35, 43, 51, 59, 60, 66, 68,
+    75, 82.0, 86.3, 87.7, 92.0, 98, 106, 110, 116, 124, 132, 136, 140,
   ];
   const nTheta = 24; // 24 angular segments per half-cylinder = 48-gon ultra-smooth marker body!
   const thetas = [];
@@ -60,25 +60,23 @@ function buildHalfCylinder(isTop) {
 
   function radiusAt(x, frac) {
     const rOut = outerRadiusAtX(x);
-    const rIn = (x <= 1.0) ? 1.4 : Math.max(2.2, rOut - 1.25); // Front nib bore Ø2.8mm, body inner Ø14.0mm, tail bore Ø4.4mm
+    const rIn = (x <= 1.0) ? 1.4 : Math.max(2.2, rOut - 1.25); // Front nib bore Ø2.8mm, body inner Ø14.0mm, tail bore Ø8.3mm (fits Ø5-6mm braided sleeve)
     return rIn + (rOut - rIn) * frac;
   }
 
   function cellSolid(mx, my, mz, rFracMid) {
     if (isTop) {
-      // 0.91" OLED active viewing window (24.0 x 6.2 mm over 22.4 x 5.6 mm AA)
-      if (mx >= 27.0 && mx <= 51.0 && Math.abs(my) <= 3.1 && mz > 4.0) return false;
+      // 0.91" OLED active viewing window (24.0 x 7.0 mm inner chord over 22.4 x 5.6 mm AA)
+      if (mx >= 27.0 && mx <= 51.0 && Math.abs(my) <= 3.6 && mz > 4.0) return false;
       // Tactile aiming groove on outer layer directly above UVC lens (X=87.0)
       if (mx >= 86.3 && mx <= 87.7 && Math.abs(my) <= 5.2 && mz > 5.0 && rFracMid > 0.56) return false;
-      // Side micro-switch upper slots on +Y face (Button 2: X=56..62, Button 1: X=110..116)
-      if (((mx >= 56.0 && mx <= 62.0) || (mx >= 110.0 && mx <= 116.0)) && my > 4.0 && mz <= 2.3) return false;
+      // Side micro-switch upper slots on +Y face (Button 2: X=60..66, Button 1: X=110..116)
+      if (((mx >= 60.0 && mx <= 66.0) || (mx >= 110.0 && mx <= 116.0)) && my > 4.0 && mz <= 2.3) return false;
     } else {
-      // Optional Fill-LED window (4.0 x 4.0 mm centered X=76.0 on bottom -Z)
-      if (mx >= 74.0 && mx <= 78.0 && Math.abs(my) <= 2.0 && mz < -4.0) return false;
-      // UVC AF Camera lens window (9.0 x 9.0 mm centered X=87.0 on bottom -Z)
-      if (mx >= 82.5 && mx <= 91.5 && Math.abs(my) <= 4.5 && mz < -4.0) return false;
+      // UVC AF Camera lens window (10.0 x 9.9 mm inner clearance centered X=87.0 on bottom -Z)
+      if (mx >= 82.0 && mx <= 92.0 && Math.abs(my) <= 5.2 && mz < -4.0) return false;
       // Side micro-switch lower slots on +Y face
-      if (((mx >= 56.0 && mx <= 62.0) || (mx >= 110.0 && mx <= 116.0)) && my > 4.0 && mz >= -2.3) return false;
+      if (((mx >= 60.0 && mx <= 66.0) || (mx >= 110.0 && mx <= 116.0)) && my > 4.0 && mz >= -2.3) return false;
     }
     return true;
   }
@@ -134,13 +132,13 @@ function buildHalfCylinder(isTop) {
         const v001 = pt(i, j, k + 1),     v101 = pt(i + 1, j, k + 1);
         const v011 = pt(i, j + 1, k + 1), v111 = pt(i + 1, j + 1, k + 1);
 
-        // Outward CCW faces (note: +x, +theta, +r is right-handed with y=r cos t, z=r sin t -> (+x)x(+t) = (-r)!)
-        if (!isSol(i - 1, j, k)) pushQuad(v000, v001, v011, v010); // -X face
-        if (!isSol(i + 1, j, k)) pushQuad(v100, v110, v111, v101); // +X face
-        if (!isSol(i, j - 1, k)) pushQuad(v000, v100, v101, v001); // -theta face
-        if (!isSol(i, j + 1, k)) pushQuad(v010, v011, v111, v110); // +theta face
-        if (!isSol(i, j, k - 1)) pushQuad(v000, v010, v110, v100); // -r (inner) face
-        if (!isSol(i, j, k + 1)) pushQuad(v001, v101, v111, v011); // +r (outer) face
+        // Outward CCW faces (x, theta, r with y=r cos t, z=r sin t => (+x)x(+r)=(+t), (+r)x(+t)=(+x), (+x)x(+t)=(-r))
+        if (!isSol(i - 1, j, k)) pushQuad(v000, v010, v011, v001); // -X face
+        if (!isSol(i + 1, j, k)) pushQuad(v100, v101, v111, v110); // +X face
+        if (!isSol(i, j - 1, k)) pushQuad(v000, v001, v101, v100); // -theta face
+        if (!isSol(i, j + 1, k)) pushQuad(v010, v110, v111, v011); // +theta face
+        if (!isSol(i, j, k - 1)) pushQuad(v000, v100, v110, v010); // -r (inner) face
+        if (!isSol(i, j, k + 1)) pushQuad(v001, v011, v111, v101); // +r (outer) face
       }
     }
   }
@@ -240,31 +238,31 @@ class OrthoSolid {
   }
 }
 
-// Battery-free Cuff Inline Capsule: 64.0 x 24.0 x 11.5 mm (SL2.1A Hub 29x18 + ESP32-C3 SuperMini 22.5x18)
+// Battery-free Cuff Inline Capsule: 74.0 x 24.0 x 11.5 mm (SL2.1A Hub 29x18 + ESP32-C3 SuperMini 22.5x18 + Type-C 5.1k)
 function buildCuffBase() {
   const s = new OrthoSolid();
-  s.add(0, 64, 0, 24, 0, 8.5);
-  s.cut(0, 64, 0, 1.0, 0, 1.0);
-  s.cut(0, 64, 23.0, 24.0, 0, 1.0);
-  // Inner cavity: 61.0 x 21.0 x 7.0 mm (X=1.5..62.5, Y=1.5..22.5, Z=1.5..8.5)
-  s.cut(1.5, 62.5, 1.5, 22.5, 1.5, 8.5);
-  // Left end: Ø4.4mm cable entry from pen (X=0..1.5, Y=9.5..14.5, Z=4.0..8.5)
-  s.cut(0, 2.0, 9.5, 14.5, 4.0, 8.5);
-  // Right end: USB-C cutout to vivo S60 cable (X=62.5..64.0, Y=7.0..17.0, Z=3.0..7.5)
-  s.cut(62.0, 64.0, 7.0, 17.0, 3.0, 7.5);
-  // 2x corner M2 screw bosses cleanly outside both 29x18 & 22.5x18 PCBs
+  s.add(0, 74, 0, 24, 0, 8.5);
+  s.cut(0, 74, 0, 1.0, 0, 1.0);
+  s.cut(0, 74, 23.0, 24.0, 0, 1.0);
+  // Inner cavity: 71.0 x 21.0 x 7.0 mm (X=1.5..72.5, Y=1.5..22.5, Z=1.5..8.5)
+  s.cut(1.5, 72.5, 1.5, 22.5, 1.5, 8.5);
+  // Left end: Ø5-6mm braided sleeve entry from pen (X=0..2.0, Y=9.0..15.0, Z=3.0..8.5)
+  s.cut(0, 2.0, 9.0, 15.0, 3.0, 8.5);
+  // Right end: USB-C cutout to vivo S60 cable (X=72.0..74.0, Y=7.0..17.0, Z=3.0..7.5)
+  s.cut(72.0, 74.0, 7.0, 17.0, 3.0, 7.5);
+  // 2x corner M2 screw bosses cleanly outside SL2.1A, ESP32-C3 & Type-C PCBs
   s.addBossZ(3.2, 3.2, 1.9, 1.5, 8.3); s.addHoleZ(3.2, 3.2, 0.85, 2.2, 8.5);
-  s.addBossZ(60.8, 20.8, 1.9, 1.5, 8.3); s.addHoleZ(60.8, 20.8, 0.85, 2.2, 8.5);
+  s.addBossZ(70.8, 20.8, 1.9, 1.5, 8.3); s.addHoleZ(70.8, 20.8, 0.85, 2.2, 8.5);
   return s;
 }
 
 function buildCuffLid() {
   const s = new OrthoSolid();
-  s.add(0, 64, 0, 24, 8.5, 11.5);
-  s.cut(0, 64, 0, 1.0, 10.5, 11.5);
-  s.cut(0, 64, 23.0, 24.0, 10.5, 11.5);
-  s.cut(1.5, 62.5, 1.5, 22.5, 8.5, 10.0); // 1.5mm top wall -> total inner Z = 1.5..10.0 (8.5mm tall!)
-  for (const [cx, cy] of [[3.2, 3.2], [60.8, 20.8]]) {
+  s.add(0, 74, 0, 24, 8.5, 11.5);
+  s.cut(0, 74, 0, 1.0, 10.5, 11.5);
+  s.cut(0, 74, 23.0, 24.0, 10.5, 11.5);
+  s.cut(1.5, 72.5, 1.5, 22.5, 8.5, 10.0); // 1.5mm top wall -> total inner Z = 1.5..10.0 (8.5mm tall!)
+  for (const [cx, cy] of [[3.2, 3.2], [70.8, 20.8]]) {
     s.addHoleZ(cx, cy, 1.1, 8.5, 11.5);
     s.addHoleZ(cx, cy, 1.95, 10.2, 11.5);
   }
@@ -306,7 +304,13 @@ function verifyMesh(name, tris, volMm3) {
   const key = v => `${Math.round(v[0] * 1000)},${Math.round(v[1] * 1000)},${Math.round(v[2] * 1000)}`;
   const edgeMap = new Map();
   let min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  let signedVolMm3 = 0;
   for (const [, a, b, c] of tris) {
+    signedVolMm3 += (
+      a[0] * (b[1] * c[2] - b[2] * c[1]) +
+      a[1] * (b[2] * c[0] - b[0] * c[2]) +
+      a[2] * (b[0] * c[1] - b[1] * c[0])
+    ) / 6;
     for (const v of [a, b, c]) {
       for (let d = 0; d < 3; d++) {
         if (v[d] < min[d]) min[d] = v[d];
@@ -324,13 +328,24 @@ function verifyMesh(name, tris, volMm3) {
     if (edgeMap.get(`${kv}->${ku}`) !== cnt) openEdges++;
   }
   const size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]].map(v => v.toFixed(2));
-  if (openEdges !== 0 || volMm3 <= 0) {
-    throw new Error(`Mesh ${name} failed watertight check: openEdges=${openEdges}, vol=${volMm3}`);
+  if (openEdges !== 0 || volMm3 <= 0 || signedVolMm3 <= 0 || Math.abs(signedVolMm3 - volMm3) / volMm3 > 0.05) {
+    throw new Error(`Mesh ${name} failed watertight/outward check: openEdges=${openEdges}, vol=${volMm3}, signedVol=${signedVolMm3}`);
   }
-  console.log(`PASS ${name}: ${tris.length} tris | ${size.join(' x ')} mm | vol=${(volMm3 / 1000).toFixed(2)} cm3 | watertight=OK`);
+  console.log(`PASS ${name}: ${tris.length} tris | ${size.join(' x ')} mm | vol=${(volMm3 / 1000).toFixed(2)} cm3 | signedVol=${(signedVolMm3 / 1000).toFixed(2)} cm3 | watertight=OK | outward=OK`);
 }
 
 function verifyKeepouts(checkFn, boxes) {
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i], b = boxes[j];
+      const ox = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
+      const oy = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+      const oz = Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0);
+      if (ox > 0 && oy > 0 && oz > 0) {
+        throw new Error(`PAIRWISE COLLISION: ${a.name} overlaps ${b.name} by ${ox.toFixed(2)}x${oy.toFixed(2)}x${oz.toFixed(2)} mm`);
+      }
+    }
+  }
   for (const { name, x0, x1, y0, y1, z0, z1 } of boxes) {
     for (let x = x0 + 0.1; x < x1 - 0.05; x += 0.5) {
       for (let y = y0 + 0.1; y < y1 - 0.05; y += 0.5) {
@@ -341,7 +356,7 @@ function verifyKeepouts(checkFn, boxes) {
         }
       }
     }
-    console.log(`PASS KEEPOUT ${name}: ZERO collisions`);
+    console.log(`PASS KEEPOUT ${name}: ZERO shell & pairwise collisions`);
   }
 }
 
@@ -350,26 +365,26 @@ const botPen = buildHalfCylinder(false);
 const cuffBase = buildCuffBase();
 const cuffLid = buildCuffLid();
 
-// 6 Pen Cylinder Keepouts + 2 Cuff Capsule Keepouts = 8 automated collision checks
+// 5 Pen Cylinder Keepouts + 3 Cuff Capsule Keepouts = 8 automated shell + pairwise collision checks
 verifyKeepouts((x, y, z) => topPen.isSolidAt(x, y, z) || botPen.isSolidAt(x, y, z), [
   { name: '0.91" OLED PCB (38x12x1.4mm)',       x0: 21.0, x1: 59.0, y0: -6.0, y1: 6.0, z0: 1.2, z1: 2.6 },
   { name: '0.91" OLED Glass (30x11.5x1.2mm)',   x0: 25.0, x1: 55.0, y0: -5.7, y1: 5.7, z0: 2.6, z1: 3.8 },
   { name: 'UVC AF Camera Bar (38x9.0x6.5mm)',   x0: 68.0, x1: 106.0, y0: -4.5, y1: 4.5, z0: -5.2, z1: 1.3 },
-  { name: 'Fill-LED 3mm (3.2x3.2x4.0mm)',       x0: 74.4, x1: 77.6, y0: -1.6, y1: 1.6, z0: -6.6, z1: -2.6 },
-  { name: 'Button 2 Switch (6.0x3.0x3.0mm)',    x0: 56.2, x1: 61.8, y0: 3.5, y1: 6.5, z0: -1.5, z1: 1.5 },
+  { name: 'Button 2 Switch (6.0x3.0x3.0mm)',    x0: 60.2, x1: 65.8, y0: 3.5, y1: 6.5, z0: -1.5, z1: 1.5 },
   { name: 'Button 1 Switch (6.0x3.0x3.0mm)',    x0: 110.2, x1: 115.8, y0: 3.5, y1: 6.5, z0: -1.5, z1: 1.5 },
 ]);
 
 verifyKeepouts((x, y, z) => cuffBase.isSolidAt(x, y, z) || cuffLid.isSolidAt(x, y, z), [
-  { name: 'Cuff SL2.1A USB Hub (29.0x18.0x4.2mm)',  x0: 5.5, x1: 34.5, y0: 3.0, y1: 21.0, z0: 1.7, z1: 5.9 },
-  { name: 'Cuff ESP32-C3 Mini (22.5x18.0x4.8mm)',   x0: 35.5, x1: 58.0, y0: 3.0, y1: 21.0, z0: 1.7, z1: 6.5 },
+  { name: 'Cuff SL2.1A USB Hub (29.0x18.0x4.2mm)',          x0: 5.5, x1: 34.5, y0: 3.0, y1: 21.0, z0: 1.7, z1: 5.9 },
+  { name: 'Cuff ESP32-C3 Mini (22.5x18.0x4.8mm)',           x0: 36.0, x1: 58.5, y0: 3.0, y1: 21.0, z0: 1.7, z1: 6.5 },
+  { name: 'Cuff Type-C 5.1k Breakout/Plug (12x12x4.5mm)',   x0: 60.0, x1: 72.0, y0: 6.0, y1: 18.0, z0: 2.0, z1: 6.5 },
 ]);
 
 const parts = [
   ['v5_pen_bottom_shell.stl',  'AI Smart Pen V5 Cylindrical Bottom O16.5x140mm', botPen.mesh],
   ['v5_pen_top_shell.stl',     'AI Smart Pen V5 Cylindrical Top O16.5x140mm',    topPen.mesh],
-  ['v5_cuff_capsule_base.stl', 'AI Smart Pen V5 Cuff Capsule Base 64x24x8.5mm',  cuffBase.buildMesh()],
-  ['v5_cuff_capsule_lid.stl',  'AI Smart Pen V5 Cuff Capsule Lid 64x24x3.0mm',   flipBoxLid(cuffLid.buildMesh(), 24, 11.5)],
+  ['v5_cuff_capsule_base.stl', 'AI Smart Pen V5 Cuff Capsule Base 74x24x8.5mm',  cuffBase.buildMesh()],
+  ['v5_cuff_capsule_lid.stl',  'AI Smart Pen V5 Cuff Capsule Lid 74x24x3.0mm',   flipBoxLid(cuffLid.buildMesh(), 24, 11.5)],
 ];
 
 let totalVol = 0;

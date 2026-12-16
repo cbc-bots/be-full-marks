@@ -1,8 +1,9 @@
-# Core V4 USB-C OTG wired mode (fast install on Android Termux, zero Rust compilation):
+# Core V5/V4 USB-C OTG wired mode (fast install on Android Termux, zero Rust compilation):
 pillow>=10.4.0
 httpx>=0.27.0
 pyserial>=3.5
 
-# Optional (only needed if running standalone HTTP mode via uvicorn server:app):
+# Optional (needed on PC for V5 UVC camera capture, or standalone HTTP mode):
+# opencv-python>=4.9.0  # Needed on PC for V5 UVC camera capture
 # fastapi>=0.115.0
 # uvicorn>=0.32.0
