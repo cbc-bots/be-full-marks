@@ -8,9 +8,10 @@
 // Libraries:    Adafruit GFX Library, Adafruit SSD1306
 #define USB_BAUD_RATE        921600UL
 #define USB_PING_TIMEOUT_MS  2000UL
+#define USB_WRITE_TIMEOUT_MS 500UL
 #define USB_RESP_TIMEOUT_MS  45000UL
 
-// ======================== 6-Wire Control Bundle to Ø16.5mm Pen ========================
+// ======================== 6-Wire Control Bundle to Ø17.5mm Pen ========================
 // Runs 25cm (3V3, GND, SDA, SCL, BTN1, BTN2) alongside the UVC camera's 4-wire USB cable inside Ø5-6mm black sleeve
 #define PIN_BTN_SHOOT        0     // Button 1: Short=Trigger UVC Shoot, Long(>=0.8s)=Toggle HD, Standby=Wake
 #define PIN_BTN_SCROLL       1     // Button 2: Short=1-Line Aligned Scroll, Double=AutoScroll, Long=Font(14/12px)

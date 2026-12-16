@@ -54,6 +54,7 @@ SYSTEM_PROMPT = (
 
 FONTS_DIR = Path(__file__).parent / "fonts"
 FONT_CANDIDATES = [
+    str(FONTS_DIR / "fusion-pixel-12px-zh_hans.otf"),
     str(FONTS_DIR / "ChillBitmap_16px.ttf"),
     str(FONTS_DIR / "BoutiqueBitmap9x9_1.9.ttf"),
     str(FONTS_DIR / "unifont.otf"),

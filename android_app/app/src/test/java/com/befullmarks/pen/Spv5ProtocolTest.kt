@@ -79,4 +79,26 @@ class Spv5ProtocolTest {
         assertEquals(128, bb.short.toInt() and 0xFFFF)
         assertEquals(64, bb.short.toInt() and 0xFFFF)
     }
+
+    @Test
+    fun sseStreamParserAccumulatesDeltasUntilDone() {
+        val sse = """
+            data: {"choices":[{"delta":{"role":"assistant"}}]}
+
+            data: {"choices":[{"delta":{"content":"[1] x = 2"}}]}
+
+            data: {"choices":[{"delta":{"content":" (移项求解)"}}]}
+
+            data: [DONE]
+
+            data: {"choices":[{"delta":{"content":"IGNORED"}}]}
+        """.trimIndent()
+        assertEquals("[1] x = 2 (移项求解)", VlmClient.parseSseLines(sse.lineSequence()))
+    }
+
+    @Test
+    fun responseParserHandlesPlainJsonFallback() {
+        val json = """{"choices":[{"message":{"content":"[1] P = 1/6"}}]}"""
+        assertEquals("[1] P = 1/6", VlmClient.parseResponseBody(json, isEventStream = false))
+    }
 }

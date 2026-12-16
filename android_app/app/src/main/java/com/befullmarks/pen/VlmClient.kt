@@ -28,10 +28,15 @@ object VlmClient {
 
     private const val USER_PROMPT = "请按从上到下顺序识别画面中的全部完整题目，并按格式给出答案与简短思路。"
 
+    private const val TOTAL_BUDGET_MS = 34_000L
+
+    private class TransientHttpException(val code: Int) : IllegalStateException("HTTP $code")
+
     private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .writeTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS) // 15s margin under pen firmware's 45s timeout
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .writeTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .callTimeout(22, TimeUnit.SECONDS)
         .build()
 
     fun preprocessJpeg(rawJpeg: ByteArray, rotateDeg: Int, maxEdge: Int = 2048): ByteArray {
@@ -98,6 +103,7 @@ object VlmClient {
             .put("model", model)
             .put("temperature", 0.2)
             .put("max_tokens", 1000)
+            .put("stream", true)
             .put(
                 "messages",
                 JSONArray()
@@ -108,21 +114,94 @@ object VlmClient {
         val req = Request.Builder()
             .url("$baseUrl/chat/completions")
             .addHeader("Authorization", "Bearer ${config.apiKey.trim()}")
+            .addHeader("Accept", "text/event-stream")
             .post(bodyJson.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
 
+        val deadlineMs = t0 + TOTAL_BUDGET_MS
+        var lastError: Exception? = null
+        for (attempt in 0..1) {
+            try {
+                val content = executeOnce(req)
+                return content to (System.currentTimeMillis() - t0)
+            } catch (exc: Exception) {
+                lastError = exc
+                val retryable = exc is java.io.IOException || exc is TransientHttpException
+                val remainingMs = deadlineMs - System.currentTimeMillis()
+                if (!retryable || attempt == 1 || remainingMs < 8_000L) {
+                    throw exc
+                }
+                try {
+                    Thread.sleep(500)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw exc
+                }
+            }
+        }
+        throw lastError ?: IllegalStateException("VLM Call Err")
+    }
+
+    private fun executeOnce(req: Request): String {
         client.newCall(req).execute().use { resp ->
-            val raw = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
+                if (resp.code == 429 || resp.code >= 500) {
+                    throw TransientHttpException(resp.code)
+                }
                 throw IllegalStateException("HTTP ${resp.code}")
             }
-            val obj = JSONObject(raw)
-            val content = obj.getJSONArray("choices")
-                .getJSONObject(0)
-                .getJSONObject("message")
-                .getString("content")
-                .trim()
-            return content to (System.currentTimeMillis() - t0)
+            val body = resp.body ?: throw IllegalStateException("Empty VLM Body")
+            val contentType = resp.header("Content-Type").orEmpty()
+            val text = if (contentType.contains("text/event-stream", ignoreCase = true)) {
+                body.charStream().buffered().use { reader ->
+                    parseSseLines(reader.lineSequence())
+                }
+            } else {
+                parseResponseBody(body.string(), isEventStream = false)
+            }
+            if (text.isBlank()) throw IllegalStateException("Empty VLM Answer")
+            return text
         }
+    }
+
+    fun parseSseLines(lines: Sequence<String>): String {
+        val sb = StringBuilder()
+        for (rawLine in lines) {
+            val line = rawLine.trim()
+            if (!line.startsWith("data:")) continue
+            val payload = line.removePrefix("data:").trim()
+            if (payload.isEmpty() || payload == "[DONE]") {
+                if (payload == "[DONE]") break
+                continue
+            }
+            val obj = try {
+                JSONObject(payload)
+            } catch (_: Exception) {
+                continue
+            }
+            val choices = obj.optJSONArray("choices") ?: continue
+            if (choices.length() == 0) continue
+            val choice = choices.optJSONObject(0) ?: continue
+            val delta = choice.optJSONObject("delta")
+            val piece = delta?.optString("content", "")?.takeIf { it.isNotEmpty() && it != "null" }
+                ?: choice.optJSONObject("message")?.optString("content", "")?.takeIf { it.isNotEmpty() && it != "null" }
+            if (piece != null) {
+                sb.append(piece)
+            }
+        }
+        return sb.toString().trim()
+    }
+
+    fun parseResponseBody(rawOrSse: String, isEventStream: Boolean): String {
+        val trimmed = rawOrSse.trimStart()
+        if (isEventStream || trimmed.startsWith("data:")) {
+            return parseSseLines(rawOrSse.lineSequence())
+        }
+        val obj = JSONObject(rawOrSse)
+        return obj.getJSONArray("choices")
+            .getJSONObject(0)
+            .getJSONObject("message")
+            .getString("content")
+            .trim()
     }
 }

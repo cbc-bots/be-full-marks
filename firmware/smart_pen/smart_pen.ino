@@ -1,5 +1,5 @@
 /*
- * AI Smart Pen V5 Firmware (Ø16.5mm Cylindrical Marker Pen + UVC Autofocus + 0.91" OLED 128x32)
+ * AI Smart Pen V5 Firmware (Ø17.5mm Cylindrical Marker Pen + UVC Autofocus + 0.91" OLED 128x32)
  * Hardware: Cuff Capsule (SL2.1A USB Hub + ESP32-C3 SuperMini / RP2040-Zero)
  *           + 25cm cable to Pen (0.91" OLED 128x32 I2C + 2x micro-switches + UVC AF Cam)
  *
@@ -41,6 +41,24 @@ static bool    g_standby = false;
 
 static unsigned long g_lastActivityMs = 0;
 static unsigned long g_lastAutoStepMs = 0;
+
+// Static reusable RX frame buffer + non-blocking USB response state machine
+static uint8_t g_rxBuf[MAX_BITMAP_BYTES];
+
+enum PenWaitState { WAIT_NONE = 0, WAIT_CAPTURE, WAIT_RENDER };
+enum RxParseState { RX_MAGIC = 0, RX_HDR, RX_PAYLOAD, RX_DRAIN };
+
+static PenWaitState g_waitState = WAIT_NONE;
+static unsigned long g_waitDeadlineMs = 0;
+static RxParseState g_rxState = RX_MAGIC;
+static size_t g_rxMagicMatched = 0;
+static uint8_t g_rxHdr[9];
+static size_t g_rxHdrPos = 0;
+static uint8_t g_rxCmd = 0;
+static uint32_t g_rxPayloadLen = 0;
+static uint32_t g_rxExpectedCrc = 0;
+static size_t g_rxPayloadPos = 0;
+static uint32_t g_rxDrainRem = 0;
 
 // ======================== Display Helpers ========================
 
@@ -147,7 +165,7 @@ void usbDrainRx() {
   while (Serial.available() > 0) Serial.read();
 }
 
-bool usbWriteAll(const uint8_t* data, size_t len, unsigned long timeoutMs = 4000) {
+bool usbWriteAll(const uint8_t* data, size_t len, unsigned long timeoutMs = USB_WRITE_TIMEOUT_MS) {
   size_t sent = 0;
   unsigned long t0 = millis();
   while (sent < len) {
@@ -256,11 +274,131 @@ bool pingHost(char* infoBuf, size_t infoMax) {
   return true;
 }
 
-// ======================== Core Actions ========================
+// ======================== Non-Blocking Response State Machine & Core Actions ========================
+
+void resetRxParser() {
+  g_rxState = RX_MAGIC;
+  g_rxMagicMatched = 0;
+  g_rxHdrPos = 0;
+  g_rxPayloadPos = 0;
+  g_rxDrainRem = 0;
+}
+
+void startWaitResponse(PenWaitState mode, unsigned long timeoutMs) {
+  g_waitState = mode;
+  g_waitDeadlineMs = millis() + timeoutMs;
+  resetRxParser();
+}
+
+void cancelWaitResponse(bool redrawOld) {
+  g_waitState = WAIT_NONE;
+  resetRxParser();
+  usbDrainRx();
+  if (redrawOld) {
+    if (g_bitmap) drawBitmapViewport();
+    else showStatus("Cancelled", "Ready");
+  }
+}
+
+void onUsbFrameReceived(uint8_t respCmd, size_t respLen) {
+  PenWaitState prevMode = g_waitState;
+  g_waitState = WAIT_NONE;
+  g_lastActivityMs = millis();
+
+  if (respCmd == CMD_OLEB_OK) {
+    if (parseOlebPayload(g_rxBuf, respLen)) {
+      drawBitmapViewport();
+    } else if (prevMode == WAIT_CAPTURE) {
+      showStatus("OLEB Decode Err");
+    }
+  } else if (respCmd == CMD_ERR && prevMode == WAIT_CAPTURE) {
+    size_t n = min(respLen, (size_t)20);
+    g_rxBuf[n] = '\0';
+    showStatus("Phone/API Err", (const char*)g_rxBuf);
+  } else if (prevMode == WAIT_CAPTURE) {
+    showStatus("Bad USB Frame");
+  }
+}
+
+void pollUsbResponse() {
+  if (g_waitState == WAIT_NONE) return;
+
+  size_t budget = 512;
+  while (Serial.available() > 0 && budget-- > 0) {
+    int raw = Serial.read();
+    if (raw < 0) break;
+    uint8_t b = (uint8_t)raw;
+
+    switch (g_rxState) {
+      case RX_MAGIC:
+        if (b == FRAME_MAGIC[g_rxMagicMatched]) {
+          g_rxMagicMatched++;
+          if (g_rxMagicMatched == 4) {
+            g_rxState = RX_HDR;
+            g_rxHdrPos = 0;
+            g_rxMagicMatched = 0;
+          }
+        } else {
+          g_rxMagicMatched = (b == FRAME_MAGIC[0]) ? 1 : 0;
+        }
+        break;
+
+      case RX_HDR:
+        g_rxHdr[g_rxHdrPos++] = b;
+        if (g_rxHdrPos == 9) {
+          g_rxCmd = g_rxHdr[0];
+          g_rxPayloadLen = readU32LE(g_rxHdr + 1);
+          g_rxExpectedCrc = readU32LE(g_rxHdr + 5);
+          if (g_rxPayloadLen > MAX_BITMAP_BYTES) {
+            g_rxDrainRem = g_rxPayloadLen;
+            g_rxState = RX_DRAIN;
+          } else if (g_rxPayloadLen == 0) {
+            if (g_rxExpectedCrc == 0) {
+              onUsbFrameReceived(g_rxCmd, 0);
+              resetRxParser();
+              return;
+            }
+            resetRxParser();
+          } else {
+            g_rxPayloadPos = 0;
+            g_rxState = RX_PAYLOAD;
+          }
+        }
+        break;
+
+      case RX_PAYLOAD:
+        g_rxBuf[g_rxPayloadPos++] = b;
+        if (g_rxPayloadPos == g_rxPayloadLen) {
+          uint32_t actualCrc = crc32Update(0, g_rxBuf, g_rxPayloadLen);
+          if (actualCrc == g_rxExpectedCrc) {
+            onUsbFrameReceived(g_rxCmd, g_rxPayloadLen);
+            resetRxParser();
+            return;
+          }
+          resetRxParser();
+        }
+        break;
+
+      case RX_DRAIN:
+        if (g_rxDrainRem > 0) g_rxDrainRem--;
+        if (g_rxDrainRem == 0) resetRxParser();
+        break;
+    }
+  }
+
+  if (g_waitState != WAIT_NONE && (long)(millis() - g_waitDeadlineMs) >= 0) {
+    PenWaitState timedOutMode = g_waitState;
+    g_waitState = WAIT_NONE;
+    resetRxParser();
+    if (timedOutMode == WAIT_CAPTURE) {
+      showStatus("Phone No Reply", "Open UVC Bridge");
+    }
+  }
+}
 
 void handleTriggerCapture() {
   g_autoScroll = false;
-  showStatus(g_hdMode ? "UVC HD Shoot..." : "UVC AF Shoot...", "Hold steady...");
+  showStatus(g_hdMode ? "UVC HD Shoot..." : "UVC AF Shoot...", "B1:Cancel");
 
   usbDrainRx();
   uint8_t meta[2] = { FONT_SIZES[g_fontIdx], (uint8_t)(g_hdMode ? 1 : 0) };
@@ -268,33 +406,7 @@ void handleTriggerCapture() {
     showStatus("USB Send Err", "Check OTG Cable");
     return;
   }
-
-  uint8_t* rxBuf = (uint8_t*)malloc(MAX_BITMAP_BYTES);
-  if (!rxBuf) {
-    showStatus("SRAM Alloc Err");
-    return;
-  }
-
-  uint8_t respCmd = 0;
-  size_t respLen = 0;
-  bool got = usbReadFrame(respCmd, rxBuf, MAX_BITMAP_BYTES, respLen, USB_RESP_TIMEOUT_MS);
-
-  if (!got) {
-    showStatus("Phone No Reply", "Open UVC Bridge");
-  } else if (respCmd == CMD_OLEB_OK) {
-    if (parseOlebPayload(rxBuf, respLen)) {
-      drawBitmapViewport();
-    } else {
-      showStatus("OLEB Decode Err");
-    }
-  } else if (respCmd == CMD_ERR) {
-    size_t n = min(respLen, (size_t)20);
-    rxBuf[n] = '\0';
-    showStatus("Phone/API Err", (const char*)rxBuf);
-  } else {
-    showStatus("Bad USB Frame");
-  }
-  free(rxBuf);
+  startWaitResponse(WAIT_CAPTURE, USB_RESP_TIMEOUT_MS);
 }
 
 void handleFontCycle() {
@@ -303,17 +415,11 @@ void handleFontCycle() {
 
   usbDrainRx();
   uint8_t fs = FONT_SIZES[g_fontIdx];
-  if (!usbSendFrame(CMD_RENDER, &fs, 1)) return;
-
-  uint8_t* rxBuf = (uint8_t*)malloc(MAX_BITMAP_BYTES);
-  if (!rxBuf) return;
-
-  uint8_t respCmd = 0;
-  size_t respLen = 0;
-  if (usbReadFrame(respCmd, rxBuf, MAX_BITMAP_BYTES, respLen, 6000) && respCmd == CMD_OLEB_OK) {
-    if (parseOlebPayload(rxBuf, respLen)) drawBitmapViewport();
+  if (!usbSendFrame(CMD_RENDER, &fs, 1)) {
+    showStatus("Font:", (fs == 14) ? "14px (Offline)" : "12px (Offline)");
+    return;
   }
-  free(rxBuf);
+  startWaitResponse(WAIT_RENDER, 6000UL);
 }
 
 void handleScrollLine() {
@@ -353,6 +459,13 @@ void pollButton1() {
     return;
   }
 
+  if (g_waitState != WAIT_NONE) {
+    while (digitalRead(PIN_BTN_SHOOT) == LOW) delay(10);
+    cancelWaitResponse(true);
+    g_lastActivityMs = millis();
+    return;
+  }
+
   unsigned long downMs = millis();
   bool toggled = false;
   while (digitalRead(PIN_BTN_SHOOT) == LOW) {
@@ -388,7 +501,7 @@ void pollButton2() {
     }
   } else if (cur == LOW && !longFired && (now - downMs >= 650)) {
     longFired = true;
-    handleFontCycle();
+    if (g_waitState == WAIT_NONE) handleFontCycle();
   } else if (prev == LOW && cur == HIGH) {
     if (!longFired && (now - downMs >= 30)) {
       if (now - lastClickMs < 350) {
@@ -433,8 +546,13 @@ void setup() {
 
 void loop() {
   unsigned long now = millis();
+  pollUsbResponse();
   pollButton1();
   pollButton2();
+
+  if (g_waitState != WAIT_NONE) {
+    g_lastActivityMs = now;
+  }
 
   if (!g_standby && g_autoScroll && g_bitmap && g_bmpH > SCREEN_H && (now - g_lastAutoStepMs >= 130)) {
     g_lastAutoStepMs = now;

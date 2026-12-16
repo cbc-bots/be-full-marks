@@ -357,7 +357,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private suspend fun captureUvcWithTimeout(): ByteArray = withTimeout(10_000L) {
+    private suspend fun captureUvcWithTimeout(): ByteArray = withTimeout(6_000L) {
         suspendCancellableCoroutine { cont ->
             val tmp = File(cacheDir, "uvc_${System.currentTimeMillis()}.jpg")
             uvcController.captureJpeg(

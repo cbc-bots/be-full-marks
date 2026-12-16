@@ -168,11 +168,13 @@ def test_usb_spv5_protocol() -> None:
     _, long_h, _ = parse_oleb(long_oleb)
     assert long_h <= server.MAX_OLED_H and len(long_oleb) <= 49152
 
-    if server.resolve_font_path() is not None:
-        zh_oleb = server.render_1bit_bitmap("答案：概率", font_size=14, width=server.OLED_W, magic=server.OLED_MAGIC, min_h=32)
-        _, _, zh_pix = parse_oleb(zh_oleb)
-        assert any(b != 0 for b in zh_pix)
-    print(f"PASS USB SPV5: noise-sync PING/PONG, UVC TRIGGER ({w}x{h} OLEB), RENDER (12px={h12})")
+    assert server.resolve_font_path() is not None, "Bundled CJK pixel font missing from pc_server/fonts/"
+    zh_oleb = server.render_1bit_bitmap("答案", font_size=14, width=server.OLED_W, magic=server.OLED_MAGIC, min_h=32)
+    q_oleb = server.render_1bit_bitmap("??", font_size=14, width=server.OLED_W, magic=server.OLED_MAGIC, min_h=32)
+    _, _, zh_pix = parse_oleb(zh_oleb)
+    _, _, q_pix = parse_oleb(q_oleb)
+    assert any(b != 0 for b in zh_pix) and zh_pix != q_pix, "Chinese glyphs rendered as tofu/fallback"
+    print(f"PASS USB SPV5: noise-sync PING/PONG, UVC TRIGGER ({w}x{h} OLEB), RENDER (12px={h12}), CJK-font=OK")
 
 
 def main() -> None:

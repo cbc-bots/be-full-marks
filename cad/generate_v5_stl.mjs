@@ -1,17 +1,17 @@
 /**
  * Parametric Watertight Binary STL Generator for AI Smart Pen V5 (True Cylindrical Marker Pen).
  *
- * Pen Body:   TRUE SMOOTH CYLINDER Ø16.5 x 140.0 mm (48-segment polar-grid shell, conical nib,
- *             wall 1.25mm, inner Ø14.0mm — same thickness as a standard whiteboard/permanent marker,
- *             61% smaller cross-section than V4!).
+ * Pen Body:   TRUE SMOOTH CYLINDER Ø17.5 x 140.0 mm (48-segment polar-grid shell, conical nib,
+ *             wall 1.25mm, inner Ø15.0mm — whiteboard-marker grip with >=0.54mm radial print tolerance,
+ *             56% smaller cross-section than V4!).
  * Cuff Pod:   Slim battery-free inline capsule 74.0 x 24.0 x 11.5 mm (SL2.1A Hub + ESP32-C3 SuperMini + Type-C 5.1k).
  *
  * Every mesh is mathematically verified 100% watertight 2-manifold (openEdges === 0), outward-oriented (signedVol > 0),
- * AND passes 8 automated 3D hardware keepout + pairwise collision checks.
+ * AND passes 8 automated 3D hardware keepout + pairwise collision + >=0.40mm radial clearance checks.
  *
  * Outputs (in ./cad/):
- *   1. v5_pen_bottom_shell.stl   (Ø16.5 x 140mm lower half-cylinder, UVC lens + buttons)
- *   2. v5_pen_top_shell.stl      (Ø16.5 x 140mm upper half-cylinder, 0.91" OLED window + aiming groove)
+ *   1. v5_pen_bottom_shell.stl   (Ø17.5 x 140mm lower half-cylinder, UVC lens + buttons)
+ *   2. v5_pen_top_shell.stl      (Ø17.5 x 140mm upper half-cylinder, 0.91" OLED window + aiming groove)
  *   3. v5_cuff_capsule_base.stl  (74.0 x 24.0 x 8.5 mm inline capsule base)
  *   4. v5_cuff_capsule_lid.stl   (74.0 x 24.0 x 3.0 mm inline capsule lid)
  */
@@ -25,16 +25,16 @@ fs.mkdirSync(OUT_DIR, { recursive: true });
 // ======================== Polar-Grid Watertight Smooth Cylinder Builder ========================
 function outerRadiusAtX(x) {
   if (x < 14) {
-    // Smooth marker-pen conical tip: Ø5.6mm nib collar -> Ø16.5mm body
+    // Smooth marker-pen conical tip: Ø5.6mm nib collar -> Ø17.5mm body
     const t = x / 14;
-    return 2.8 + (8.25 - 2.8) * Math.pow(t, 0.78);
+    return 2.8 + (8.75 - 2.8) * Math.pow(t, 0.78);
   }
   if (x > 132) {
     // Gentle rear taper into cable strain-relief tail
     const t = (x - 132) / 8;
-    return 8.25 - (8.25 - 5.4) * t;
+    return 8.75 - (8.75 - 5.6) * t;
   }
-  return 8.25; // Ø16.5mm marker body
+  return 8.75; // Ø17.5mm marker body (inner Ø15.0mm for >=0.54mm radial tolerance)
 }
 
 function buildHalfCylinder(isTop) {
@@ -60,7 +60,7 @@ function buildHalfCylinder(isTop) {
 
   function radiusAt(x, frac) {
     const rOut = outerRadiusAtX(x);
-    const rIn = (x <= 1.0) ? 1.4 : Math.max(2.2, rOut - 1.25); // Front nib bore Ø2.8mm, body inner Ø14.0mm, tail bore Ø8.3mm (fits Ø5-6mm braided sleeve)
+    const rIn = (x <= 1.0) ? 1.4 : Math.max(2.2, rOut - 1.25); // Front nib bore Ø2.8mm, body inner Ø15.0mm, tail bore Ø8.7mm (fits Ø5-6mm braided sleeve)
     return rIn + (rOut - rIn) * frac;
   }
 
@@ -365,14 +365,31 @@ const botPen = buildHalfCylinder(false);
 const cuffBase = buildCuffBase();
 const cuffLid = buildCuffLid();
 
-// 5 Pen Cylinder Keepouts + 3 Cuff Capsule Keepouts = 8 automated shell + pairwise collision checks
-verifyKeepouts((x, y, z) => topPen.isSolidAt(x, y, z) || botPen.isSolidAt(x, y, z), [
+// 5 Pen Cylinder Keepouts + 3 Cuff Capsule Keepouts = 8 automated shell + pairwise + radial clearance checks
+const penKeepouts = [
   { name: '0.91" OLED PCB (38x12x1.4mm)',       x0: 21.0, x1: 59.0, y0: -6.0, y1: 6.0, z0: 1.2, z1: 2.6 },
   { name: '0.91" OLED Glass (30x11.5x1.2mm)',   x0: 25.0, x1: 55.0, y0: -5.7, y1: 5.7, z0: 2.6, z1: 3.8 },
   { name: 'UVC AF Camera Bar (38x9.0x6.5mm)',   x0: 68.0, x1: 106.0, y0: -4.5, y1: 4.5, z0: -5.2, z1: 1.3 },
-  { name: 'Button 2 Switch (6.0x3.0x3.0mm)',    x0: 60.2, x1: 65.8, y0: 3.5, y1: 6.5, z0: -1.5, z1: 1.5 },
-  { name: 'Button 1 Switch (6.0x3.0x3.0mm)',    x0: 110.2, x1: 115.8, y0: 3.5, y1: 6.5, z0: -1.5, z1: 1.5 },
-]);
+  { name: 'Button 2 Switch (6.0x3.0x3.0mm)',    x0: 60.2, x1: 65.8, y0: 3.8, y1: 6.8, z0: -1.5, z1: 1.5 },
+  { name: 'Button 1 Switch (6.0x3.0x3.0mm)',    x0: 110.2, x1: 115.8, y0: 3.8, y1: 6.8, z0: -1.5, z1: 1.5 },
+];
+verifyKeepouts((x, y, z) => topPen.isSolidAt(x, y, z) || botPen.isSolidAt(x, y, z), penKeepouts);
+
+for (const box of penKeepouts) {
+  let minClearance = Infinity;
+  for (const x of [box.x0, box.x1]) {
+    const rIn = Math.max(2.2, outerRadiusAtX(x) - 1.25);
+    for (const y of [box.y0, box.y1]) {
+      for (const z of [box.z0, box.z1]) {
+        minClearance = Math.min(minClearance, rIn - Math.hypot(y, z));
+      }
+    }
+  }
+  if (minClearance < 0.40) {
+    throw new Error(`LOW RADIAL CLEARANCE in ${box.name}: ${minClearance.toFixed(3)}mm < 0.40mm`);
+  }
+  console.log(`PASS CLEARANCE ${box.name}: minRadialClearance=${minClearance.toFixed(2)} mm (>= 0.40mm)`);
+}
 
 verifyKeepouts((x, y, z) => cuffBase.isSolidAt(x, y, z) || cuffLid.isSolidAt(x, y, z), [
   { name: 'Cuff SL2.1A USB Hub (29.0x18.0x4.2mm)',          x0: 5.5, x1: 34.5, y0: 3.0, y1: 21.0, z0: 1.7, z1: 5.9 },
@@ -381,8 +398,8 @@ verifyKeepouts((x, y, z) => cuffBase.isSolidAt(x, y, z) || cuffLid.isSolidAt(x, 
 ]);
 
 const parts = [
-  ['v5_pen_bottom_shell.stl',  'AI Smart Pen V5 Cylindrical Bottom O16.5x140mm', botPen.mesh],
-  ['v5_pen_top_shell.stl',     'AI Smart Pen V5 Cylindrical Top O16.5x140mm',    topPen.mesh],
+  ['v5_pen_bottom_shell.stl',  'AI Smart Pen V5 Cylindrical Bottom O17.5x140mm', botPen.mesh],
+  ['v5_pen_top_shell.stl',     'AI Smart Pen V5 Cylindrical Top O17.5x140mm',    topPen.mesh],
   ['v5_cuff_capsule_base.stl', 'AI Smart Pen V5 Cuff Capsule Base 74x24x8.5mm',  cuffBase.buildMesh()],
   ['v5_cuff_capsule_lid.stl',  'AI Smart Pen V5 Cuff Capsule Lid 74x24x3.0mm',   flipBoxLid(cuffLid.buildMesh(), 24, 11.5)],
 ];
