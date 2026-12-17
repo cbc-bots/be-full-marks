@@ -28,7 +28,7 @@ object VlmClient {
 
     private const val USER_PROMPT = "请按从上到下顺序识别画面中的全部完整题目，并按格式给出答案与简短思路。"
 
-    private const val TOTAL_BUDGET_MS = 34_000L
+    private const val TOTAL_BUDGET_MS = 32_000L
 
     private class TransientHttpException(val code: Int) : IllegalStateException("HTTP $code")
 
@@ -121,14 +121,17 @@ object VlmClient {
         val deadlineMs = t0 + TOTAL_BUDGET_MS
         var lastError: Exception? = null
         for (attempt in 0..1) {
+            val remainingMs = deadlineMs - System.currentTimeMillis()
+            if (remainingMs < 4_000L) break
+            val attemptTimeoutMs = minOf(22_000L, remainingMs)
             try {
-                val content = executeOnce(req)
+                val content = executeOnce(req, attemptTimeoutMs)
                 return content to (System.currentTimeMillis() - t0)
             } catch (exc: Exception) {
                 lastError = exc
                 val retryable = exc is java.io.IOException || exc is TransientHttpException
-                val remainingMs = deadlineMs - System.currentTimeMillis()
-                if (!retryable || attempt == 1 || remainingMs < 8_000L) {
+                val leftAfterMs = deadlineMs - System.currentTimeMillis()
+                if (!retryable || attempt == 1 || leftAfterMs < 8_000L) {
                     throw exc
                 }
                 try {
@@ -142,13 +145,21 @@ object VlmClient {
         throw lastError ?: IllegalStateException("VLM Call Err")
     }
 
-    private fun executeOnce(req: Request): String {
-        client.newCall(req).execute().use { resp ->
+    private fun executeOnce(req: Request, callTimeoutMs: Long): String {
+        val callClient = if (callTimeoutMs < 22_000L) {
+            client.newBuilder().callTimeout(callTimeoutMs, TimeUnit.MILLISECONDS).build()
+        } else {
+            client
+        }
+        callClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) {
                 if (resp.code == 429 || resp.code >= 500) {
                     throw TransientHttpException(resp.code)
                 }
-                throw IllegalStateException("HTTP ${resp.code}")
+                val errSnippet = runCatching {
+                    resp.body?.string()?.replace(Regex("\\s+"), " ")?.take(80)
+                }.getOrNull().orEmpty()
+                throw IllegalStateException("HTTP ${resp.code}${if (errSnippet.isNotEmpty()) ": $errSnippet" else ""}")
             }
             val body = resp.body ?: throw IllegalStateException("Empty VLM Body")
             val contentType = resp.header("Content-Type").orEmpty()

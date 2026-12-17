@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>AI 视觉智能笔 V5 · Ø16.5mm 真马克笔圆柱 3D 展示（含一元硬币实寸对比）</title>
+<title>AI 视觉智能笔 V5 · Ø17.5mm 真马克笔圆柱 3D 展示（含一元硬币实寸对比）</title>
 <style>
   :root {
     --bg: #f3f2ee;
@@ -179,8 +179,8 @@
     <div class="brand">
       <div class="brand-mark">V5</div>
       <div>
-        <h1>AI 视觉智能笔 V5 · Ø16.5mm 真马克笔圆柱版</h1>
-        <div class="sub">Ø16.5 × 140 mm 纯圆柱（白板笔粗细）· 0.91" OLED · UVC 自动对焦 · 一元硬币 Ø25mm 1:1 实寸对比</div>
+        <h1>AI 视觉智能笔 V5 · Ø17.5mm 真马克笔圆柱版</h1>
+        <div class="sub">Ø17.5 × 140 mm 纯圆柱（白板笔粗细）· 0.91" OLED · UVC 自动对焦 · 一元硬币 Ø25mm 1:1 实寸对比</div>
       </div>
     </div>
     <div class="preset-bar">
@@ -200,10 +200,10 @@
       <div class="hud-top-left">
         <div class="status-chip">
           <span class="dot" id="statusDot"></span>
-          <span id="statusText">V5 真马克笔圆柱 · Ø16.5mm（比一元硬币细 8.5mm！）</span>
+          <span id="statusText">V5 真马克笔圆柱 · Ø17.5mm（比一元硬币细 7.5mm！）</span>
         </div>
         <div class="status-chip" style="font-family:var(--mono);font-size:11px;color:var(--ink-muted)">
-          笔身直径 Ø16.5mm ≈ 标准白板笔 · 横截面积比 V4 缩减 61% · 整机预算 ¥87–¥142
+          笔身直径 Ø17.5mm ≈ 标准白板笔 · 横截面积比 V4 缩减 56% · 整机预算 ¥86–¥140
         </div>
       </div>
 
@@ -228,14 +228,14 @@
       <div class="section">
         <div class="sec-head">
           <span class="sec-title">严格 1:1 截面 &amp; 长度对比（一元硬币 Ø25.0mm）</span>
-          <span class="badge">截面积 -61%</span>
+          <span class="badge">截面积 -56%</span>
         </div>
         <div class="scale-card">
           <canvas id="scale2d" width="366" height="140"></canvas>
           <div class="scale-metrics">
             <div class="metric">
               <div class="k">圆柱外径</div>
-              <div class="v">Ø16.5 mm</div>
+              <div class="v">Ø17.5 mm</div>
               <div class="d">硬币 Ø25mm</div>
             </div>
             <div class="metric">
@@ -245,7 +245,7 @@
             </div>
             <div class="metric">
               <div class="k">整机预算</div>
-              <div class="v">¥87–142</div>
+              <div class="v">¥86–140</div>
               <div class="d">省掉¥95主板</div>
             </div>
           </div>
@@ -280,11 +280,11 @@
             <tr><th>维度</th><th>V4 方形版</th><th>V5 真圆柱版</th></tr>
           </thead>
           <tbody>
-            <tr><td>笔体截面</td><td class="mono old">26×21mm 方块</td><td class="mono good">Ø16.5mm 真圆柱</td></tr>
-            <tr><td>与一元硬币比</td><td class="old">比硬币还宽</td><td class="good">比硬币细 8.5mm</td></tr>
+            <tr><td>笔体截面</td><td class="mono old">26×21mm 方块</td><td class="mono good">Ø17.5mm 真圆柱</td></tr>
+            <tr><td>与一元硬币比</td><td class="old">比硬币还宽</td><td class="good">比硬币细 7.5mm</td></tr>
             <tr><td>摄像头</td><td class="old">DVP 需载AF微码</td><td class="good">UVC 5/8MP 免驱AF</td></tr>
             <tr><td>屏幕</td><td class="old">0.96" IPS (14mm)</td><td class="good">0.91" OLED (12mm)</td></tr>
-            <tr><td>总成本</td><td class="mono old">¥162–¥189</td><td class="mono good">¥87–¥142</td></tr>
+            <tr><td>总成本</td><td class="mono old">¥162–¥189</td><td class="mono good">¥86–¥140</td></tr>
           </tbody>
         </table>
       </div>
@@ -426,22 +426,22 @@
     s2ctx.fillStyle = 'rgba(180,190,205,0.28)'; s2ctx.fill();
     s2ctx.strokeStyle = '#64748b'; s2ctx.lineWidth = 1.6; s2ctx.stroke();
 
-    // 3) V5 Cylindrical Marker Pen Ø16.5mm (dark solid circle inside coin!)
+    // 3) V5 Cylindrical Marker Pen Ø17.5mm (dark solid circle inside coin!)
     s2ctx.beginPath();
-    s2ctx.arc(cx, cy, 8.25 * scX, 0, Math.PI * 2);
+    s2ctx.arc(cx, cy, 8.75 * scX, 0, Math.PI * 2);
     s2ctx.fillStyle = '#1f242c'; s2ctx.fill();
     s2ctx.strokeStyle = '#0f7b5f'; s2ctx.lineWidth = 2.0; s2ctx.stroke();
 
-    // Internal 0.91" OLED (12mm) & UVC cam (9mm) inside Ø14mm inner circle
+    // Internal 0.91" OLED (12mm) & UVC cam (9mm) inside Ø15mm inner circle
     s2ctx.beginPath();
-    s2ctx.arc(cx, cy, 7.0 * scX, 0, Math.PI * 2);
+    s2ctx.arc(cx, cy, 7.5 * scX, 0, Math.PI * 2);
     s2ctx.strokeStyle = 'rgba(255,255,255,0.25)'; s2ctx.lineWidth = 1; s2ctx.stroke();
     s2ctx.fillStyle = '#38bdf8';
     s2ctx.fillRect(cx - 6 * scX, cy - 3.2 * scX, 12 * scX, 1.8 * scX);
 
     s2ctx.fillStyle = '#f8fafc'; s2ctx.textAlign = 'center';
     s2ctx.font = 'bold 9.5px Consolas, sans-serif';
-    s2ctx.fillText('V5 Ø16.5', cx, cy + 7);
+    s2ctx.fillText('V5 Ø17.5', cx, cy + 7);
 
     // Legend under cross-section
     s2ctx.font = 'bold 9.5px "Microsoft YaHei", sans-serif';
@@ -456,8 +456,8 @@
     const scL = 1.52;
     const ox = 144, oy = 32;
 
-    // V5 Marker Pen Profile (Ø16.5 x 140mm with conical marker tip!)
-    const penH = 16.5 * scL;
+    // V5 Marker Pen Profile (Ø17.5 x 140mm with conical marker tip!)
+    const penH = 17.5 * scL;
     s2ctx.fillStyle = '#1f242c';
     s2ctx.beginPath();
     s2ctx.moveTo(ox, oy + penH * 0.36);
@@ -478,7 +478,7 @@
     s2ctx.fillRect(ox + 87 * scL, oy, 2.2, 5);
     s2ctx.fillStyle = '#f8fafc'; s2ctx.textAlign = 'center';
     s2ctx.font = 'bold 9.5px Consolas, "Microsoft YaHei", sans-serif';
-    s2ctx.fillText('V5 Ø16.5×140mm (真白板笔)', ox + 75 * scL, oy + penH * 0.64);
+    s2ctx.fillText('V5 Ø17.5×140mm (真白板笔)', ox + 75 * scL, oy + penH * 0.64);
 
     // 1-Yuan Coin directly beneath at SAME scL = 1.52px/mm (Ø25mm = 38px!)
     const coinY = oy + penH + 28;
@@ -639,7 +639,7 @@
     ctx.restore();
   }
 
-  // Exact mm coords: V5 Pen centered X = -70 .. +70 (140mm), Cylinder R = 8.25mm (Ø16.5mm)
+  // Exact mm coords: V5 Pen centered X = -70 .. +70 (140mm), Cylinder R = 8.75mm (Ø17.5mm)
   function buildScene() {
     const faces = [];
     const labels = [];
@@ -649,24 +649,24 @@
     const alpha = state.xray ? 0.24 : 0.96;
     const stroke = state.xray ? 'rgba(30,36,46,0.22)' : null;
 
-    // 1. V5 Smooth Cylindrical Marker Pen Body (Top & Bottom Half-Cylinders, Ø16.5 x 140mm)
+    // 1. V5 Smooth Cylindrical Marker Pen Body (Top & Bottom Half-Cylinders, Ø17.5 x 140mm)
     // Conical front nose (-70..-56), main cylinder (-56..+62), rear taper (+62..+70)
     const segs = 14;
     for (const [isTop, yOff, col] of [[true, topY, '#262c36'], [false, botY, '#1d222b']]) {
       addHalfCylinderShell(faces, -70, -63, 2.8, 5.8, yOff, isTop, segs, '#1b1f26', { alpha, stroke, spec: 0.4 });
-      addHalfCylinderShell(faces, -63, -56, 5.8, 8.25, yOff, isTop, segs, col, { alpha, stroke, spec: 0.36 });
-      addHalfCylinderShell(faces, -56,  62, 8.25, 8.25, yOff, isTop, segs, col, { alpha, stroke, spec: 0.38 });
-      addHalfCylinderShell(faces,  62,  70, 8.25, 5.4, yOff, isTop, segs, '#1b1f26', { alpha, stroke, spec: 0.35 });
+      addHalfCylinderShell(faces, -63, -56, 5.8, 8.75, yOff, isTop, segs, col, { alpha, stroke, spec: 0.36 });
+      addHalfCylinderShell(faces, -56,  62, 8.75, 8.75, yOff, isTop, segs, col, { alpha, stroke, spec: 0.38 });
+      addHalfCylinderShell(faces,  62,  70, 8.75, 5.4, yOff, isTop, segs, '#1b1f26', { alpha, stroke, spec: 0.35 });
     }
     // Realistic marker-tip collar cap at X=-70..-73 (Ø4.4mm matte tip)
     addCylinder(faces, -71.5, 0, 0, 2.2, 3.0, 14, 'x', '#111419', { spec: 0.45 });
-    // Two sleek matte grip retention rings at X=-52 and X=+54 (Ø16.9mm)
+    // Two sleek matte grip retention rings at X=-52 and X=+54 (Ø17.9mm)
     if (ex < 0.05) {
-      addCylinder(faces, -52, 0, 0, 8.45, 3.2, 22, 'x', '#111419', { alpha, spec: 0.22 });
-      addCylinder(faces,  54, 0, 0, 8.45, 3.2, 22, 'x', '#111419', { alpha, spec: 0.22 });
+      addCylinder(faces, -52, 0, 0, 8.95, 3.2, 22, 'x', '#111419', { alpha, spec: 0.22 });
+      addCylinder(faces,  54, 0, 0, 8.95, 3.2, 22, 'x', '#111419', { alpha, spec: 0.22 });
     }
     // Tactile aiming mark on top directly over UVC lens (cadX=87 -> x=+17)
-    addBox(faces, 17.0, 8.25 + topY, 0, 1.4, 0.5, 9.6, '#f59e0b', { unlit: true });
+    addBox(faces, 17.0, 8.75 + topY, 0, 1.4, 0.5, 9.6, '#f59e0b', { unlit: true });
 
     // 2. 0.91" OLED 128x32 Module inside Cylinder (cadX=21..59 -> x=-49..-11, 38 x 12 x 2.6 mm)
     const oledY = 2.0 + topY * 0.6;
@@ -733,7 +733,7 @@
       if (state.showLabels) {
         labels.push(
           { pos: [cx, cy + 4, cz + 17], text: '一元硬币 Ø25.0mm (1:1)', color: '#334155' },
-          { pos: [ux, 16, 0], text: '立放硬币 Ø25 vs 笔 Ø16.5', color: '#0f7b5f' }
+          { pos: [ux, 16, 0], text: '立放硬币 Ø25 vs 笔 Ø17.5', color: '#0f7b5f' }
         );
       }
     }
@@ -915,7 +915,7 @@
     const txt = document.getElementById('statusText');
     dot.className = 'dot' + (state.phase !== 'ready' ? ' busy' : '');
     const m = {
-      ready: 'V5 真马克笔圆柱 · Ø16.5mm（比一元硬币细 8.5mm！）',
+      ready: 'V5 真马克笔圆柱 · Ø17.5mm（比一元硬币细 7.5mm！）',
       uvc:   '条形 UVC 自动对焦抓拍 480Mbps 直传 vivo S60...',
       ai:    'vivo S60 5G 直连 Qwen-VL 解析全页并渲染 128×32 OLEB 点阵...',
       oleb:  'SPV5 回传 6KB 点阵位图（<10ms）刷新 0.91" OLED...',

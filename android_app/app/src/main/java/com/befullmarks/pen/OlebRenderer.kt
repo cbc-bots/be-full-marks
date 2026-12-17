@@ -37,15 +37,23 @@ object OlebRenderer {
             .array()
     }
 
+    @Volatile
+    private var cachedTypeface: Typeface? = null
+
     private fun loadTypeface(context: Context): Typeface {
+        cachedTypeface?.let { return it }
+        val appAssets = context.applicationContext.assets
         val assetCandidates = listOf("fonts/pixel.ttf", "fonts/pixel.otf", "fonts/unifont.ttf")
         for (path in assetCandidates) {
             try {
-                return Typeface.createFromAsset(context.assets, path)
+                val tf = Typeface.createFromAsset(appAssets, path)
+                cachedTypeface = tf
+                return tf
             } catch (_: Exception) {
                 // Optional bundled asset font; fall back to Android system CJK font
             }
         }
+        cachedTypeface = Typeface.DEFAULT
         return Typeface.DEFAULT
     }
 
@@ -124,6 +132,7 @@ object OlebRenderer {
 
         val previewH = min(height, 160)
         val previewBmp = Bitmap.createBitmap(bmp, 0, 0, OLED_W, previewH)
+        if (previewBmp !== bmp) bmp.recycle()
         return RenderResult(out, previewBmp, OLED_W, height)
     }
 }

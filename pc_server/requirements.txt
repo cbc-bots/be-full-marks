@@ -3,7 +3,7 @@ pillow>=10.4.0
 httpx>=0.27.0
 pyserial>=3.5
 
-# Optional (needed on PC for V5 UVC camera capture, or standalone HTTP mode):
+# Optional on Termux; on PC install with: pip install -r pc_server/requirements.txt opencv-python fastapi uvicorn
 # opencv-python>=4.9.0  # Needed on PC for V5 UVC camera capture
 # fastapi>=0.115.0
 # uvicorn>=0.32.0

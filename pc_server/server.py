@@ -10,14 +10,20 @@ Features:
 
 from __future__ import annotations
 
+import asyncio
 import base64
+import hmac
 import io
+import json
 import os
 import struct
 import time
 from pathlib import Path
+from typing import Iterable
 
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
+
+Image.MAX_IMAGE_PIXELS = 40_000_000
 
 try:
     import httpx
@@ -30,20 +36,34 @@ try:
 except ImportError:  # Optional: V4 USB wired mode (usb_bridge.py) works without FastAPI/Rust build on Termux
     FastAPI = None  # type: ignore[assignment]
 
+def _env_int(name: str, default: int) -> int:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        return int(raw.strip())
+    except ValueError:
+        return default
+
+
 SCREEN_W = 160
 OLED_W = 128
 MAX_BITMAP_H = 4000
 MAX_OLED_H = 3000
-MAX_UPLOAD_EDGE = int(os.getenv("MAX_UPLOAD_EDGE", "2048"))
+MAX_UPLOAD_EDGE = _env_int("MAX_UPLOAD_EDGE", 2048)
+MAX_BODY_BYTES = _env_int("MAX_BODY_BYTES", 8 * 1024 * 1024)
 MAGIC = b"PENB"       # V4 160x80 IPS: 4B magic + uint16 width + uint16 height + 1-bit pixels
 OLED_MAGIC = b"OLEB"  # V5 128x32 OLED: 4B magic + uint16 width + uint16 height + 1-bit pixels
 
 VLM_BASE_URL = os.getenv("VLM_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1").rstrip("/")
 VLM_API_KEY = os.getenv("VLM_API_KEY", "")
 VLM_MODEL = os.getenv("VLM_MODEL", "qwen-vl-plus")
+PEN_SERVER_TOKEN = os.getenv("PEN_SERVER_TOKEN", "").strip()
 MOCK_MODE = os.getenv("MOCK_MODE", "0") == "1"
-DEFAULT_ROTATE_DEG = int(os.getenv("CAPTURE_ROTATE_DEG", "0"))
+DEFAULT_ROTATE_DEG = _env_int("CAPTURE_ROTATE_DEG", 0)
 SAVE_DEBUG_DIR = os.getenv("SAVE_DEBUG_DIR", "")
+VLM_TOTAL_BUDGET_S = 32.0
+VLM_CALL_TIMEOUT_S = 22.0
 
 SYSTEM_PROMPT = (
     "你是微型条形屏学习助手。画面可能包含多道题，请按从上到下、从左到右顺序一次性给出全部完整题目的解答：\n"
@@ -86,6 +106,17 @@ def resolve_font_path() -> str | None:
         if p and Path(p).is_file():
             return p
     return None
+
+
+def is_cjk_font_ready() -> bool:
+    path = resolve_font_path()
+    if not path:
+        return False
+    try:
+        ImageFont.truetype(path, size=12)
+        return True
+    except OSError:
+        return False
 
 
 def load_pixel_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
@@ -156,7 +187,10 @@ def render_1bit_bitmap(
 
 def preprocess_jpeg(jpeg_bytes: bytes, deg: int) -> bytes:
     """V3 5MP pipeline: auto-rotate -> light contrast/sharpen -> cap long edge <=2048px."""
-    img = Image.open(io.BytesIO(jpeg_bytes)).convert("RGB")
+    try:
+        img = Image.open(io.BytesIO(jpeg_bytes)).convert("RGB")
+    except (OSError, Image.DecompressionBombError) as exc:
+        raise ValueError(f"Invalid JPEG image: {type(exc).__name__}") from exc
     deg = deg % 360
     if deg in (90, 180, 270):
         img = img.rotate(-deg, expand=True)
@@ -173,6 +207,65 @@ def preprocess_jpeg(jpeg_bytes: bytes, deg: int) -> bytes:
     buf = io.BytesIO()
     img.save(buf, format="JPEG", quality=85, optimize=True)
     return buf.getvalue()
+
+
+class _TransientHttpError(RuntimeError):
+    def __init__(self, code: int) -> None:
+        super().__init__(f"HTTP {code}")
+        self.code = code
+
+
+def parse_sse_lines(lines: Iterable[str]) -> str:
+    parts: list[str] = []
+    for raw_line in lines:
+        line = raw_line.strip()
+        if not line.startswith("data:"):
+            continue
+        payload = line[5:].strip()
+        if not payload:
+            continue
+        if payload == "[DONE]":
+            break
+        try:
+            obj = json.loads(payload)
+        except json.JSONDecodeError:
+            continue
+        choices = obj.get("choices") or []
+        if not choices:
+            continue
+        choice = choices[0] or {}
+        delta = choice.get("delta") or {}
+        piece = delta.get("content")
+        if not piece:
+            msg = choice.get("message") or {}
+            piece = msg.get("content")
+        if isinstance(piece, str) and piece and piece != "null":
+            parts.append(piece)
+    return "".join(parts).strip()
+
+
+async def _call_vlm_once(client: "httpx.AsyncClient", payload: dict[str, object], headers: dict[str, str]) -> str:
+    async with client.stream("POST", f"{VLM_BASE_URL}/chat/completions", json=payload, headers=headers) as resp:
+        if resp.status_code >= 400:
+            raw_err = (await resp.aread()).decode("utf-8", errors="replace").strip()[:80]
+            if resp.status_code == 429 or resp.status_code >= 500:
+                raise _TransientHttpError(resp.status_code)
+            raise RuntimeError(f"HTTP {resp.status_code}: {raw_err}" if raw_err else f"HTTP {resp.status_code}")
+
+        ctype = resp.headers.get("content-type", "").lower()
+        if "text/event-stream" in ctype:
+            lines = [ln async for ln in resp.aiter_lines()]
+            text = parse_sse_lines(lines)
+        else:
+            raw_body = (await resp.aread()).decode("utf-8", errors="replace")
+            if raw_body.lstrip().startswith("data:"):
+                text = parse_sse_lines(raw_body.splitlines())
+            else:
+                data = json.loads(raw_body)
+                text = str(data["choices"][0]["message"]["content"]).strip()
+    if not text:
+        raise RuntimeError("Empty VLM Answer")
+    return text
 
 
 async def call_vision_llm(jpeg_bytes: bytes, prompt: str) -> str:
@@ -193,6 +286,7 @@ async def call_vision_llm(jpeg_bytes: bytes, prompt: str) -> str:
         "model": VLM_MODEL,
         "temperature": 0.2,
         "max_tokens": 1000,
+        "stream": True,
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
             {
@@ -204,12 +298,25 @@ async def call_vision_llm(jpeg_bytes: bytes, prompt: str) -> str:
             },
         ],
     }
-    headers = {"Authorization": f"Bearer {VLM_API_KEY}"}
-    async with httpx.AsyncClient(timeout=30.0) as client:
-        resp = await client.post(f"{VLM_BASE_URL}/chat/completions", json=payload, headers=headers)
-        resp.raise_for_status()
-        data = resp.json()
-    return data["choices"][0]["message"]["content"].strip()
+    headers = {"Authorization": f"Bearer {VLM_API_KEY}", "Accept": "text/event-stream"}
+    deadline = time.monotonic() + VLM_TOTAL_BUDGET_S
+    last_exc: Exception | None = None
+    for attempt in range(2):
+        remaining = deadline - time.monotonic()
+        if remaining < 4.0:
+            break
+        timeout_s = min(VLM_CALL_TIMEOUT_S, remaining)
+        try:
+            async with httpx.AsyncClient(timeout=timeout_s) as client:
+                return await _call_vlm_once(client, payload, headers)
+        except Exception as exc:  # noqa: BLE001
+            last_exc = exc
+            retryable = isinstance(exc, (httpx.HTTPError, _TransientHttpError))
+            left_after = deadline - time.monotonic()
+            if not retryable or attempt == 1 or left_after < 8.0:
+                raise
+            await asyncio.sleep(0.5)
+    raise last_exc or RuntimeError("VLM Call Err")
 
 
 DEFAULT_CAPTURE_PROMPT = "请按从上到下顺序识别画面中的全部完整题目，并按格式给出答案与简短思路。"
@@ -223,22 +330,25 @@ async def process_capture_jpeg(
     width: int = SCREEN_W,
     magic: bytes = MAGIC,
     min_h: int = 80,
+    raise_on_vlm_error: bool = True,
 ) -> tuple[bytes, int, int]:
     """Validate, preprocess, call domestic VLM, cache answer, and render 1-bit PENB/OLEB bitmap."""
     if len(jpeg_bytes) < 512 or not jpeg_bytes.startswith(b"\xff\xd8"):
         raise ValueError("Expected valid JPEG payload")
 
-    processed = preprocess_jpeg(jpeg_bytes, rotate)
+    processed = await asyncio.to_thread(preprocess_jpeg, jpeg_bytes, rotate)
 
     if SAVE_DEBUG_DIR:
         out_dir = Path(SAVE_DEBUG_DIR)
         out_dir.mkdir(parents=True, exist_ok=True)
-        (out_dir / f"cap_{int(time.time())}.jpg").write_bytes(processed)
+        (out_dir / f"cap_{time.time_ns()}.jpg").write_bytes(processed)
 
     t0 = time.perf_counter()
     try:
         answer = await call_vision_llm(processed, prompt)
     except Exception as exc:  # noqa: BLE001
+        if raise_on_vlm_error:
+            raise
         answer = f"模型调用失败：{type(exc).__name__}\n请检查手机 5G/Wi-Fi 与国内 API Key 配置。"
     elapsed_ms = int((time.perf_counter() - t0) * 1000)
 
@@ -246,7 +356,9 @@ async def process_capture_jpeg(
     _cache["updated_at"] = time.time()
     _cache["last_latency_ms"] = elapsed_ms
 
-    blob = render_1bit_bitmap(answer, font_size=font_size, width=width, magic=magic, min_h=min_h)
+    blob = await asyncio.to_thread(
+        render_1bit_bitmap, answer, font_size=font_size, width=width, magic=magic, min_h=min_h
+    )
     return blob, elapsed_ms, len(answer)
 
 
@@ -260,16 +372,27 @@ def render_cached_bitmap(
 
 
 if app is not None:
+    def _check_auth(request: Request) -> None:
+        if not PEN_SERVER_TOKEN:
+            return
+        auth = request.headers.get("authorization", "")
+        expected = f"Bearer {PEN_SERVER_TOKEN}"
+        if not hmac.compare_digest(auth, expected):
+            raise HTTPException(status_code=401, detail="Unauthorized")
+
+
     @app.get("/health")
     def health() -> dict[str, object]:
         font_path = resolve_font_path()
+        font_name = Path(font_path).name if font_path else "PIL_DEFAULT_ASCII_ONLY"
         return {
             "ok": True,
             "version": "v5",
             "mock_mode": MOCK_MODE,
             "model": VLM_MODEL,
-            "font_path": font_path or "PIL_DEFAULT_ASCII_ONLY",
-            "cjk_font_ready": font_path is not None,
+            "font_name": font_name,
+            "font_path": font_name,
+            "cjk_font_ready": is_cjk_font_ready(),
             "cached_chars": len(str(_cache["text"])),
             "last_latency_ms": _cache["last_latency_ms"],
         }
@@ -282,13 +405,26 @@ if app is not None:
         rotate: int = Query(DEFAULT_ROTATE_DEG),
         prompt: str = Query(DEFAULT_CAPTURE_PROMPT),
     ) -> Response:
-        jpeg_bytes = await request.body()
+        _check_auth(request)
+        raw_cl = request.headers.get("content-length")
+        if raw_cl and raw_cl.isdigit() and int(raw_cl) > MAX_BODY_BYTES:
+            raise HTTPException(status_code=413, detail=f"Payload exceeds {MAX_BODY_BYTES} bytes")
+
+        chunks = bytearray()
+        async for chunk in request.stream():
+            chunks.extend(chunk)
+            if len(chunks) > MAX_BODY_BYTES:
+                raise HTTPException(status_code=413, detail=f"Payload exceeds {MAX_BODY_BYTES} bytes")
+        jpeg_bytes = bytes(chunks)
+
         try:
             blob, elapsed_ms, text_len = await process_capture_jpeg(
                 jpeg_bytes, font_size=font_size, rotate=rotate, prompt=prompt
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"VLM upstream error: {type(exc).__name__}") from exc
         return Response(
             content=blob,
             media_type="application/octet-stream",
@@ -297,7 +433,8 @@ if app is not None:
 
 
     @app.get("/render")
-    def render_cached(font_size: int = Query(16, ge=10, le=20)) -> Response:
+    def render_cached(request: Request, font_size: int = Query(16, ge=10, le=20)) -> Response:
+        _check_auth(request)
         blob = render_cached_bitmap(font_size=font_size)
         return Response(content=blob, media_type="application/octet-stream")
 
@@ -305,4 +442,5 @@ if app is not None:
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("PORT", "8000")))
+    host = os.getenv("HOST", "127.0.0.1")
+    uvicorn.run(app, host=host, port=_env_int("PORT", 8000))

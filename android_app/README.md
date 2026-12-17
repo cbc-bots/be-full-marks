@@ -45,6 +45,6 @@ App 内置了全部兼容 OpenAI 接口的国内模型预设，只需在首页�
 
 ---
 
-## 四、可选：内置专用点阵字体
+## 四、内置专用点阵字体
 
-默认使用安卓系统内置中文字体渲染 `128×32` 点阵。如需更锐利的像素点阵效果，可将开源点阵字体（如 `ChillBitmap_16px.ttf` 或 `unifont.ttf`）重命名为 `pixel.ttf` 放到 `android_app/app/src/main/assets/fonts/pixel.ttf` 后重新打包。
+工程已内置 `android_app/app/src/main/assets/fonts/pixel.otf`（`fusion-pixel-12px-zh_hans.otf`），`OlebRenderer` 会自动优先加载该字库（并按 `fonts/pixel.ttf` → `fonts/pixel.otf` → `fonts/unifont.ttf` → 系统字体回退）。如需替换为自定义像素字体，直接替换 `assets/fonts/pixel.ttf` 或 `pixel.otf` 后重新打包即可。

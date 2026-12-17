@@ -306,12 +306,20 @@ void onUsbFrameReceived(uint8_t respCmd, size_t respLen) {
   g_lastActivityMs = millis();
 
   if (respCmd == CMD_OLEB_OK) {
+    if (g_standby) {
+      g_standby = false;
+      setOledSleep(false);
+    }
     if (parseOlebPayload(g_rxBuf, respLen)) {
       drawBitmapViewport();
-    } else if (prevMode == WAIT_CAPTURE) {
+    } else if (prevMode == WAIT_CAPTURE || prevMode == WAIT_NONE) {
       showStatus("OLEB Decode Err");
     }
-  } else if (respCmd == CMD_ERR && prevMode == WAIT_CAPTURE) {
+  } else if (respCmd == CMD_ERR && (prevMode == WAIT_CAPTURE || prevMode == WAIT_NONE)) {
+    if (g_standby) {
+      g_standby = false;
+      setOledSleep(false);
+    }
     size_t n = min(respLen, (size_t)20);
     g_rxBuf[n] = '\0';
     showStatus("Phone/API Err", (const char*)g_rxBuf);
@@ -320,13 +328,13 @@ void onUsbFrameReceived(uint8_t respCmd, size_t respLen) {
   }
 }
 
-void pollUsbResponse() {
-  if (g_waitState == WAIT_NONE) return;
-
-  size_t budget = 512;
+bool pollUsbResponse() {
+  bool hadData = false;
+  size_t budget = 4096;
   while (Serial.available() > 0 && budget-- > 0) {
     int raw = Serial.read();
     if (raw < 0) break;
+    hadData = true;
     uint8_t b = (uint8_t)raw;
 
     switch (g_rxState) {
@@ -356,7 +364,7 @@ void pollUsbResponse() {
             if (g_rxExpectedCrc == 0) {
               onUsbFrameReceived(g_rxCmd, 0);
               resetRxParser();
-              return;
+              return hadData;
             }
             resetRxParser();
           } else {
@@ -373,7 +381,7 @@ void pollUsbResponse() {
           if (actualCrc == g_rxExpectedCrc) {
             onUsbFrameReceived(g_rxCmd, g_rxPayloadLen);
             resetRxParser();
-            return;
+            return hadData;
           }
           resetRxParser();
         }
@@ -394,6 +402,7 @@ void pollUsbResponse() {
       showStatus("Phone No Reply", "Open UVC Bridge");
     }
   }
+  return hadData;
 }
 
 void handleTriggerCapture() {
@@ -448,36 +457,36 @@ void wakeFromStandby() {
 // ======================== Button Polling ========================
 
 void pollButton1() {
-  if (digitalRead(PIN_BTN_SHOOT) != LOW) return;
-  delay(30);
-  if (digitalRead(PIN_BTN_SHOOT) != LOW) return;
-  g_lastActivityMs = millis();
+  static bool prev = HIGH;
+  static unsigned long downMs = 0;
+  static bool handled = false;
 
-  if (g_standby) {
-    wakeFromStandby();
-    while (digitalRead(PIN_BTN_SHOOT) == LOW) delay(10);
-    return;
-  }
+  bool cur = digitalRead(PIN_BTN_SHOOT);
+  unsigned long now = millis();
 
-  if (g_waitState != WAIT_NONE) {
-    while (digitalRead(PIN_BTN_SHOOT) == LOW) delay(10);
-    cancelWaitResponse(true);
-    g_lastActivityMs = millis();
-    return;
-  }
-
-  unsigned long downMs = millis();
-  bool toggled = false;
-  while (digitalRead(PIN_BTN_SHOOT) == LOW) {
-    if (!toggled && (millis() - downMs >= BTN1_LONG_MS)) {
-      toggled = true;
-      g_hdMode = !g_hdMode;
-      showStatus("UVC Res Set:", g_hdMode ? "HD Full Sensor" : "Fast Standard");
+  if (prev == HIGH && cur == LOW) {
+    downMs = now;
+    handled = false;
+    g_lastActivityMs = now;
+    if (g_standby) {
+      wakeFromStandby();
+      handled = true;
+    } else if (g_waitState != WAIT_NONE) {
+      cancelWaitResponse(true);
+      handled = true;
     }
-    delay(10);
+  } else if (cur == LOW && !handled && (now - downMs >= BTN1_LONG_MS)) {
+    handled = true;
+    g_hdMode = !g_hdMode;
+    g_lastActivityMs = now;
+    showStatus("UVC Res Set:", g_hdMode ? "HD Full Sensor" : "Fast Standard");
+  } else if (prev == LOW && cur == HIGH) {
+    if (!handled && (now - downMs >= 30)) {
+      handleTriggerCapture();
+    }
+    g_lastActivityMs = now;
   }
-  if (!toggled) handleTriggerCapture();
-  g_lastActivityMs = millis();
+  prev = cur;
 }
 
 void pollButton2() {
@@ -495,16 +504,14 @@ void pollButton2() {
     g_lastActivityMs = now;
     if (g_standby) {
       wakeFromStandby();
-      while (digitalRead(PIN_BTN_SCROLL) == LOW) delay(10);
-      prev = HIGH;
-      return;
+      longFired = true;
     }
-  } else if (cur == LOW && !longFired && (now - downMs >= 650)) {
+  } else if (cur == LOW && !longFired && (now - downMs >= BTN2_LONG_MS)) {
     longFired = true;
     if (g_waitState == WAIT_NONE) handleFontCycle();
   } else if (prev == LOW && cur == HIGH) {
     if (!longFired && (now - downMs >= 30)) {
-      if (now - lastClickMs < 350) {
+      if (now - lastClickMs < BTN2_DBLCLICK_MS) {
         g_autoScroll = !g_autoScroll;
         lastClickMs = 0;
       } else {
@@ -531,7 +538,10 @@ void setup() {
   Wire.begin(PIN_OLED_SDA, PIN_OLED_SCL);
 #endif
   Wire.setClock(OLED_I2C_CLOCK_HZ);
-  oled.begin(SSD1306_SWITCHCAPVCC, OLED_I2C_ADDR);
+  if (!oled.begin(SSD1306_SWITCHCAPVCC, OLED_I2C_ADDR)) {
+    delay(50);
+    oled.begin(SSD1306_SWITCHCAPVCC, OLED_I2C_ADDR);
+  }
   oled.setRotation(0);
 
   showStatus("AI Smart Pen V5", "Connecting USB...");
@@ -546,7 +556,7 @@ void setup() {
 
 void loop() {
   unsigned long now = millis();
-  pollUsbResponse();
+  bool rxHadData = pollUsbResponse();
   pollButton1();
   pollButton2();
 
@@ -556,7 +566,6 @@ void loop() {
 
   if (!g_standby && g_autoScroll && g_bitmap && g_bmpH > SCREEN_H && (now - g_lastAutoStepMs >= 130)) {
     g_lastAutoStepMs = now;
-    g_lastActivityMs = now;
     int32_t maxScroll = g_bmpH - SCREEN_H;
     g_scrollY = (g_scrollY >= maxScroll) ? 0 : (g_scrollY + 1);
     drawBitmapViewport();
@@ -565,5 +574,7 @@ void loop() {
   if (!g_standby && (now - g_lastActivityMs > STANDBY_L1_MS)) {
     enterStandby();
   }
-  delay(10);
+  if (!rxHadData && g_rxState == RX_MAGIC) {
+    delay(10);
+  }
 }

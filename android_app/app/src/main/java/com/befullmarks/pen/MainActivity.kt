@@ -21,10 +21,12 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -91,6 +93,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        if (PenBridgeService.isRunning) {
+            PenBridgeService.stop(this)
+        }
         appScope.cancel()
         serialManager.release()
         uvcController.release()
@@ -120,7 +125,7 @@ class MainActivity : AppCompatActivity() {
         btnReconnectUsb.setOnClickListener { reconnectAllUsb() }
         btnToggleService.setOnClickListener { toggleForegroundService() }
         btnManualCapture.setOnClickListener {
-            appScope.launch { runCapturePipeline(fontSize = 14, replyToPen = serialManager.isConnected()) }
+            appScope.launch { runCapturePipeline(fontSize = 14, hd = false, replyToPen = serialManager.isConnected()) }
         }
         btnSendTestOleb.setOnClickListener { sendTestOlebToPen() }
         btnSaveConfig.setOnClickListener { saveCurrentConfig(showToast = true) }
@@ -280,7 +285,7 @@ class MainActivity : AppCompatActivity() {
             Spv5Protocol.CMD_PING -> {
                 val cfg = SettingsStore.load(this)
                 val tag = "OK|${cfg.model.take(14)}"
-                serialManager.sendFrame(Spv5Protocol.CMD_PONG, tag.toByteArray(Charsets.UTF_8))
+                serialManager.sendFrameAsync(Spv5Protocol.CMD_PONG, tag.toByteArray(Charsets.UTF_8))
                 appendLog("收到笔端 PING -> 回复 PONG ($tag)")
             }
 
@@ -291,8 +296,10 @@ class MainActivity : AppCompatActivity() {
                         OlebRenderer.render(this@MainActivity, lastAnswerText, fontSize)
                     }
                     ivOledPreview.setImageBitmap(res.previewBitmap)
-                    serialManager.sendFrame(Spv5Protocol.CMD_OLEB_OK, res.olebBytes)
-                    appendLog("切字号 ${fontSize}px -> 回传 OLEB ${res.olebBytes.size}B")
+                    val sent = withContext(Dispatchers.IO) {
+                        serialManager.sendFrame(Spv5Protocol.CMD_OLEB_OK, res.olebBytes)
+                    }
+                    appendLog("切字号 ${fontSize}px -> 回传 OLEB ${res.olebBytes.size}B, 发送=${if (sent) "成功" else "失败"}")
                 }
             }
 
@@ -301,7 +308,7 @@ class MainActivity : AppCompatActivity() {
                 val hd = payload.size >= 2 && payload[1].toInt() != 0
                 appendLog("收到笔端拍照触发 (font=${fontSize}px, hd=$hd)")
                 appScope.launch {
-                    runCapturePipeline(fontSize = fontSize, replyToPen = true)
+                    runCapturePipeline(fontSize = fontSize, hd = hd, replyToPen = true)
                 }
             }
 
@@ -311,15 +318,24 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private suspend fun runCapturePipeline(fontSize: Int, replyToPen: Boolean) {
+    private suspend fun runCapturePipeline(fontSize: Int, hd: Boolean, replyToPen: Boolean) {
         if (!captureBusy.compareAndSet(false, true)) {
             appendLog("上一题仍在处理中，忽略重复触发")
             return
         }
         val cfg = saveCurrentConfig(showToast = false)
         try {
+            val useMock = cfg.mockMode && !uvcController.isReady()
+            if (!useMock) {
+                val switched = withContext(Dispatchers.IO) {
+                    uvcController.applyHdMode(hd)
+                }
+                if (switched) {
+                    delay(250L)
+                }
+            }
             val rawJpeg: ByteArray = withContext(Dispatchers.IO) {
-                if (cfg.mockMode && !uvcController.isReady()) {
+                if (useMock) {
                     VlmClient.makeMockJpeg()
                 } else {
                     captureUvcWithTimeout()
@@ -340,17 +356,22 @@ class MainActivity : AppCompatActivity() {
             tvLastAnswer.text = answer
 
             if (replyToPen) {
-                val ok = serialManager.sendFrame(Spv5Protocol.CMD_OLEB_OK, rendered.olebBytes)
+                val ok = withContext(Dispatchers.IO) {
+                    serialManager.sendFrame(Spv5Protocol.CMD_OLEB_OK, rendered.olebBytes)
+                }
                 appendLog("完成 (${latencyMs}ms) -> OLEB ${rendered.olebBytes.size}B, 发送=${if (ok) "成功" else "未连接"}")
             } else {
                 appendLog("手机端识别完成 (${latencyMs}ms), OLED 预览 ${rendered.width}x${rendered.height}")
             }
         } catch (exc: Exception) {
+            if (exc is CancellationException) throw exc
             val msg = exc.message ?: exc.javaClass.simpleName
             appendLog("处理失败: $msg")
             tvLastAnswer.text = "失败: $msg"
             if (replyToPen) {
-                serialManager.sendFrame(Spv5Protocol.CMD_ERR, Spv5Protocol.sanitizeErrorPayload(msg))
+                withContext(Dispatchers.IO) {
+                    serialManager.sendFrame(Spv5Protocol.CMD_ERR, Spv5Protocol.sanitizeErrorPayload(msg))
+                }
             }
         } finally {
             captureBusy.set(false)
@@ -384,7 +405,9 @@ class MainActivity : AppCompatActivity() {
             }
             ivOledPreview.setImageBitmap(res.previewBitmap)
             tvLastAnswer.text = text
-            val sent = serialManager.sendFrame(Spv5Protocol.CMD_OLEB_OK, res.olebBytes)
+            val sent = withContext(Dispatchers.IO) {
+                serialManager.sendFrame(Spv5Protocol.CMD_OLEB_OK, res.olebBytes)
+            }
             appendLog("发送测试 OLEB (${res.olebBytes.size}B) -> ${if (sent) "已送达笔端" else "串口未连接（仅本地预览）"}")
         }
     }

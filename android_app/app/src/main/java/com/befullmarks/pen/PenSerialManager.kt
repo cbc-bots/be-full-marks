@@ -14,7 +14,9 @@ import com.hoho.android.usbserial.driver.UsbSerialDriver
 import com.hoho.android.usbserial.driver.UsbSerialPort
 import com.hoho.android.usbserial.driver.UsbSerialProber
 import java.io.IOException
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Manages USB CDC serial communication with the ESP32-C3 / RP2040 cuff MCU using SPV5 frames.
@@ -32,17 +34,17 @@ class PenSerialManager(
 
     private val usbManager = context.getSystemService(Context.USB_SERVICE) as UsbManager
     private val writeLock = Any()
+    private val stateLock = Any()
     private val running = AtomicBoolean(false)
+    private val connectionGen = AtomicInteger(0)
+    private val writeExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "Spv5SerialWriter").apply { isDaemon = true }
+    }
 
     @Volatile
     private var serialPort: UsbSerialPort? = null
     private var readerThread: Thread? = null
     private var receiverRegistered = false
-
-    private val decoder = Spv5Protocol.FrameDecoder(
-        onFrame = { cmd, payload -> onFrame(cmd, payload) },
-        onError = { msg -> onLog("[串口帧告警] $msg") },
-    )
 
     private val permReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -111,6 +113,7 @@ class PenSerialManager(
     }
 
     private fun openDriver(driver: UsbSerialDriver) {
+        disconnect()
         val conn = usbManager.openDevice(driver.device)
         if (conn == null) {
             onStatus(false, "打开串口设备失败")
@@ -136,33 +139,46 @@ class PenSerialManager(
             return
         }
 
-        serialPort = port
-        decoder.reset()
-        running.set(true)
+        val gen = synchronized(stateLock) {
+            val nextGen = connectionGen.incrementAndGet()
+            serialPort = port
+            running.set(true)
+            nextGen
+        }
         onStatus(true, "已连接 (${driver.device.productName ?: "ESP32-C3"})")
         onLog("串口已就绪: VID=0x${driver.device.vendorId.toString(16)}, 921600bps")
 
+        val localDecoder = Spv5Protocol.FrameDecoder(
+            onFrame = { cmd, payload -> onFrame(cmd, payload) },
+            onError = { msg -> onLog("[串口帧告警] $msg") },
+        )
         readerThread = Thread({
             val buf = ByteArray(4096)
-            while (running.get()) {
+            while (running.get() && connectionGen.get() == gen) {
                 try {
                     val n = port.read(buf, 300)
                     if (n > 0) {
-                        decoder.feed(buf, n)
+                        localDecoder.feed(buf, n)
                     }
                 } catch (exc: IOException) {
-                    if (running.get()) {
+                    if (running.get() && connectionGen.get() == gen) {
                         onLog("串口读取中断: ${exc.message}")
-                        disconnect()
+                        disconnect(expectedGen = gen)
                     }
                     break
                 } catch (exc: Exception) {
-                    if (running.get()) {
+                    if (running.get() && connectionGen.get() == gen) {
                         onLog("串口异常: ${exc.message}")
                     }
                 }
             }
-        }, "Spv5SerialReader").apply { start() }
+        }, "Spv5SerialReader-$gen").apply { start() }
+    }
+
+    fun sendFrameAsync(cmd: Int, payload: ByteArray = ByteArray(0)) {
+        if (!writeExecutor.isShutdown) {
+            writeExecutor.execute { sendFrame(cmd, payload) }
+        }
     }
 
     fun sendFrame(cmd: Int, payload: ByteArray = ByteArray(0)): Boolean {
@@ -179,13 +195,20 @@ class PenSerialManager(
         }
     }
 
-    fun disconnect() {
-        running.set(false)
-        val port = serialPort
-        serialPort = null
-        if (port != null) {
+    fun disconnect(expectedGen: Int? = null) {
+        val portToClose = synchronized(stateLock) {
+            if (expectedGen != null && connectionGen.get() != expectedGen) {
+                return
+            }
+            connectionGen.incrementAndGet()
+            running.set(false)
+            val prev = serialPort
+            serialPort = null
+            prev
+        }
+        if (portToClose != null) {
             try {
-                port.close()
+                portToClose.close()
             } catch (_: Exception) {
             }
         }
@@ -201,5 +224,6 @@ class PenSerialManager(
             }
             receiverRegistered = false
         }
+        writeExecutor.shutdownNow()
     }
 }

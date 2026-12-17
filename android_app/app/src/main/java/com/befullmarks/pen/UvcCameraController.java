@@ -20,6 +20,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Java wrapper around UVCAndroid CameraHelper so non-root Android phones can grab UVC JPEG frames
@@ -37,13 +38,18 @@ public class UvcCameraController {
         void onFailure(@NonNull String reason);
     }
 
+    private static final int UVC_VS_FRAME_MJPEG = 7;
+
     private final Context context;
     private final StatusListener listener;
     private final ICameraHelper cameraHelper;
+    private final AtomicBoolean captureInFlight = new AtomicBoolean(false);
 
     private Surface previewSurface;
     private UsbDevice activeDevice;
     private volatile boolean cameraReady = false;
+    private volatile boolean hdMode = false;
+    private volatile Size currentSize = null;
 
     public UvcCameraController(@NonNull Context context, @NonNull StatusListener listener) {
         this.context = context.getApplicationContext();
@@ -102,6 +108,7 @@ public class UvcCameraController {
         @Override
         public void onCameraClose(UsbDevice device) {
             cameraReady = false;
+            currentSize = null;
             if (previewSurface != null) {
                 cameraHelper.removeSurface(previewSurface);
             }
@@ -111,6 +118,10 @@ public class UvcCameraController {
         @Override
         public void onDeviceClose(UsbDevice device) {
             cameraReady = false;
+            currentSize = null;
+            if (activeDevice != null && device != null && activeDevice.getDeviceId() == device.getDeviceId()) {
+                activeDevice = null;
+            }
         }
 
         @Override
@@ -133,27 +144,69 @@ public class UvcCameraController {
         }
     };
 
-    private void selectPreferredPreviewSize() {
-        try {
-            List<Size> sizes = cameraHelper.getSupportedSizeList();
-            if (sizes == null || sizes.isEmpty()) return;
-            Size best = null;
-            for (Size s : sizes) {
-                if (s.width <= 1600) {
-                    if (best == null || (s.width * s.height > best.width * best.height)) {
-                        best = s;
-                    }
+    @Nullable
+    private Size pickBestSize(@Nullable List<Size> sizes, boolean hd) {
+        if (sizes == null || sizes.isEmpty()) return null;
+        Size bestMjpeg = null;
+        for (Size s : sizes) {
+            if (s.type == UVC_VS_FRAME_MJPEG && (hd || s.width <= 1600)) {
+                if (bestMjpeg == null || (s.width * s.height > bestMjpeg.width * bestMjpeg.height)) {
+                    bestMjpeg = s;
                 }
             }
-            if (best == null) best = sizes.get(0);
+        }
+        if (bestMjpeg != null) return bestMjpeg;
+
+        int fallbackMaxW = hd ? 1600 : 1280;
+        Size bestFallback = null;
+        for (Size s : sizes) {
+            if (s.width <= fallbackMaxW) {
+                if (bestFallback == null || (s.width * s.height > bestFallback.width * bestFallback.height)) {
+                    bestFallback = s;
+                }
+            }
+        }
+        return bestFallback != null ? bestFallback : sizes.get(0);
+    }
+
+    private void selectPreferredPreviewSize() {
+        try {
+            Size best = pickBestSize(cameraHelper.getSupportedSizeList(), hdMode);
+            if (best == null) return;
             cameraHelper.setPreviewSize(best);
+            currentSize = best;
         } catch (Exception e) {
             listener.onLog("切换 UVC 分辨率失败，使用默认: " + e.getMessage());
         }
     }
 
+    public synchronized boolean applyHdMode(boolean hd) {
+        this.hdMode = hd;
+        if (!cameraReady) return false;
+        try {
+            Size target = pickBestSize(cameraHelper.getSupportedSizeList(), hd);
+            if (target == null) return false;
+            if (currentSize != null && currentSize.width == target.width &&
+                currentSize.height == target.height && currentSize.type == target.type) {
+                return false;
+            }
+            cameraHelper.stopPreview();
+            cameraHelper.setPreviewSize(target);
+            currentSize = target;
+            cameraHelper.startPreview();
+            String res = target.width + "x" + target.height;
+            listener.onCameraStatusChanged(true, "已就绪 (" + res + ")");
+            listener.onLog("已切换 UVC 分辨率 (" + (hd ? "HD" : "标准") + "): " + res);
+            return true;
+        } catch (Exception e) {
+            listener.onLog("切换 UVC 分辨率失败: " + e.getMessage());
+            return false;
+        }
+    }
+
     public void scanExistingDevices() {
-        if (cameraReady || activeDevice != null) return;
+        if (cameraReady) return;
+        activeDevice = null;
         UsbManager usbManager = (UsbManager) context.getSystemService(Context.USB_SERVICE);
         if (usbManager == null) return;
         for (UsbDevice dev : usbManager.getDeviceList().values()) {
@@ -192,28 +245,47 @@ public class UvcCameraController {
             callback.onFailure("UVC Cam Not Ready");
             return;
         }
-        ImageCapture.OutputFileOptions options = new ImageCapture.OutputFileOptions.Builder(tempFile).build();
-        cameraHelper.takePicture(options, new ImageCapture.OnImageCaptureCallback() {
-            @Override
-            public void onImageSaved(@NonNull ImageCapture.OutputFileResults outputFileResults) {
-                try {
-                    byte[] bytes = readAllBytes(tempFile);
-                    callback.onSuccess(bytes);
-                } catch (IOException e) {
-                    callback.onFailure("Read JPEG Err");
-                } finally {
+        if (!captureInFlight.compareAndSet(false, true)) {
+            callback.onFailure("UVC Capture Busy");
+            return;
+        }
+        try {
+            ImageCapture.OutputFileOptions options = new ImageCapture.OutputFileOptions.Builder(tempFile).build();
+            cameraHelper.takePicture(options, new ImageCapture.OnImageCaptureCallback() {
+                @Override
+                public void onImageSaved(@NonNull ImageCapture.OutputFileResults outputFileResults) {
+                    byte[] bytes = null;
+                    String readErr = null;
+                    try {
+                        bytes = readAllBytes(tempFile);
+                    } catch (IOException e) {
+                        readErr = "Read JPEG Err";
+                    } finally {
+                        //noinspection ResultOfMethodCallIgnored
+                        tempFile.delete();
+                        captureInFlight.set(false);
+                    }
+                    if (bytes != null) {
+                        callback.onSuccess(bytes);
+                    } else {
+                        callback.onFailure(readErr != null ? readErr : "Read JPEG Err");
+                    }
+                }
+
+                @Override
+                public void onError(int imageCaptureError, @NonNull String message, @Nullable Throwable cause) {
                     //noinspection ResultOfMethodCallIgnored
                     tempFile.delete();
+                    captureInFlight.set(false);
+                    callback.onFailure("UVC Cap Err: " + message);
                 }
-            }
-
-            @Override
-            public void onError(int imageCaptureError, @NonNull String message, @Nullable Throwable cause) {
-                //noinspection ResultOfMethodCallIgnored
-                tempFile.delete();
-                callback.onFailure("UVC Cap Err: " + message);
-            }
-        });
+            });
+        } catch (Exception e) {
+            //noinspection ResultOfMethodCallIgnored
+            tempFile.delete();
+            captureInFlight.set(false);
+            callback.onFailure("UVC Cap Err: " + e.getMessage());
+        }
     }
 
     private static byte[] readAllBytes(File file) throws IOException {

@@ -176,18 +176,24 @@ class OrthoSolid {
   constructor() { this.ops = []; }
   add(x0, x1, y0, y1, z0, z1) { this.ops.push({ add: true, x0, x1, y0, y1, z0, z1 }); return this; }
   cut(x0, x1, y0, y1, z0, z1) { this.ops.push({ add: false, x0, x1, y0, y1, z0, z1 }); return this; }
-  addHoleZ(cx, cy, r, z0, z1) {
-    const a = r * 0.92, b = r * 0.42;
-    this.cut(cx - a, cx + a, cy - b, cy + b, z0, z1);
-    this.cut(cx - b, cx + b, cy - a, cy + a, z0, z1);
+  _addCircleZ(addFlag, cx, cy, r, z0, z1) {
+    // 5-box stepped circle: guaranteed inscribed diameter >= 2.008*r, max X/Y extent = +-r
+    const pairs = [
+      [1.00, 0.39],
+      [0.93, 0.62],
+      [0.79, 0.79],
+      [0.62, 0.93],
+      [0.39, 1.00],
+    ];
+    for (const [fx, fy] of pairs) {
+      const dx = r * fx, dy = r * fy;
+      if (addFlag) this.add(cx - dx, cx + dx, cy - dy, cy + dy, z0, z1);
+      else this.cut(cx - dx, cx + dx, cy - dy, cy + dy, z0, z1);
+    }
     return this;
   }
-  addBossZ(cx, cy, r, z0, z1) {
-    const a = r * 0.92, b = r * 0.42;
-    this.add(cx - a, cx + a, cy - b, cy + b, z0, z1);
-    this.add(cx - b, cx + b, cy - a, cy + a, z0, z1);
-    return this;
-  }
+  addHoleZ(cx, cy, r, z0, z1) { return this._addCircleZ(false, cx, cy, r, z0, z1); }
+  addBossZ(cx, cy, r, z0, z1) { return this._addCircleZ(true, cx, cy, r, z0, z1); }
   isSolidAt(x, y, z) {
     let s = false;
     for (const o of this.ops) {
@@ -248,11 +254,11 @@ function buildCuffBase() {
   s.cut(1.5, 72.5, 1.5, 22.5, 1.5, 8.5);
   // Left end: Ø5-6mm braided sleeve entry from pen (X=0..2.0, Y=9.0..15.0, Z=3.0..8.5)
   s.cut(0, 2.0, 9.0, 15.0, 3.0, 8.5);
-  // Right end: USB-C cutout to vivo S60 cable (X=72.0..74.0, Y=7.0..17.0, Z=3.0..7.5)
-  s.cut(72.0, 74.0, 7.0, 17.0, 3.0, 7.5);
-  // 2x corner M2 screw bosses cleanly outside SL2.1A, ESP32-C3 & Type-C PCBs
-  s.addBossZ(3.2, 3.2, 1.9, 1.5, 8.3); s.addHoleZ(3.2, 3.2, 0.85, 2.2, 8.5);
-  s.addBossZ(70.8, 20.8, 1.9, 1.5, 8.3); s.addHoleZ(70.8, 20.8, 0.85, 2.2, 8.5);
+  // Right end: USB-C cutout to vivo S60 cable (11.6 x 6.0 mm fits overmolded C-to-C plugs)
+  s.cut(72.0, 74.0, 6.2, 17.8, 2.5, 8.5);
+  // 2x corner M2 screw bosses cleanly outside SL2.1A, ESP32-C3 & Type-C PCBs (boss Ø4.02mm, pilot Ø1.71mm)
+  s.addBossZ(3.2, 3.2, 2.0, 1.5, 8.3); s.addHoleZ(3.2, 3.2, 0.85, 2.2, 8.5);
+  s.addBossZ(70.8, 20.8, 2.0, 1.5, 8.3); s.addHoleZ(70.8, 20.8, 0.85, 2.2, 8.5);
   return s;
 }
 
@@ -263,8 +269,8 @@ function buildCuffLid() {
   s.cut(0, 74, 23.0, 24.0, 10.5, 11.5);
   s.cut(1.5, 72.5, 1.5, 22.5, 8.5, 10.0); // 1.5mm top wall -> total inner Z = 1.5..10.0 (8.5mm tall!)
   for (const [cx, cy] of [[3.2, 3.2], [70.8, 20.8]]) {
-    s.addHoleZ(cx, cy, 1.1, 8.5, 11.5);
-    s.addHoleZ(cx, cy, 1.95, 10.2, 11.5);
+    s.addHoleZ(cx, cy, 1.15, 8.5, 11.5); // M2 shank through-hole (inscribed Ø2.31mm)
+    s.addHoleZ(cx, cy, 2.05, 10.2, 11.5); // M2 cylindrical countersink (inscribed Ø4.12mm)
   }
   return s;
 }
@@ -396,6 +402,26 @@ verifyKeepouts((x, y, z) => cuffBase.isSolidAt(x, y, z) || cuffLid.isSolidAt(x, 
   { name: 'Cuff ESP32-C3 Mini (22.5x18.0x4.8mm)',           x0: 36.0, x1: 58.5, y0: 3.0, y1: 21.0, z0: 1.7, z1: 6.5 },
   { name: 'Cuff Type-C 5.1k Breakout/Plug (12x12x4.5mm)',   x0: 60.0, x1: 72.0, y0: 6.0, y1: 18.0, z0: 2.0, z1: 6.5 },
 ]);
+
+for (const [cx, cy] of [[3.2, 3.2], [70.8, 20.8]]) {
+  for (let deg = 0; deg < 360; deg += 10) {
+    const rad = (deg * Math.PI) / 180;
+    const cos = Math.cos(rad), sin = Math.sin(rad);
+    if (cuffLid.isSolidAt(cx + 1.05 * cos, cy + 1.05 * sin, 9.5)) {
+      throw new Error(`SCREW SHANK BLOCKED at (${cx},${cy}) deg=${deg}`);
+    }
+    if (cuffLid.isSolidAt(cx + 1.95 * cos, cy + 1.95 * sin, 10.8)) {
+      throw new Error(`SCREW HEAD BLOCKED at (${cx},${cy}) deg=${deg}`);
+    }
+    if (cuffBase.isSolidAt(cx + 0.80 * cos, cy + 0.80 * sin, 5.0)) {
+      throw new Error(`PILOT HOLE BLOCKED at (${cx},${cy}) deg=${deg}`);
+    }
+    if (!cuffBase.isSolidAt(cx + 1.50 * cos, cy + 1.50 * sin, 5.0)) {
+      throw new Error(`BOSS WALL THIN/MISSING at (${cx},${cy}) deg=${deg}`);
+    }
+  }
+}
+console.log('PASS SCREW CLEARANCE: M2 shank (>=Ø2.1mm), head (>=Ø3.9mm), pilot (>=Ø1.6mm), boss wall (>=Ø3.0mm) 360-deg OK');
 
 const parts = [
   ['v5_pen_bottom_shell.stl',  'AI Smart Pen V5 Cylindrical Bottom O17.5x140mm', botPen.mesh],

@@ -27,4 +27,6 @@
 #define DEFAULT_FONT_IDX     1          // 0=12px, 1=14px (default: 14px -> exact 2 lines x 16px = 32px)
 #define MAX_BITMAP_BYTES     49152UL    // Up to ~3000px tall 128px-wide 1-bit OLEB bitmap (~48KB in SRAM)
 #define BTN1_LONG_MS         800UL
+#define BTN2_LONG_MS         650UL
+#define BTN2_DBLCLICK_MS     350UL
 #define STANDBY_L1_MS        60000UL    // 60s -> OLED DISPLAYOFF (instant wake on button press)

@@ -11,8 +11,8 @@ android {
         applicationId = "com.befullmarks.pen"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "5.0.0"
+        versionCode = 2
+        versionName = "5.2.0"
     }
 
     buildTypes {

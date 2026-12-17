@@ -6,4 +6,6 @@
     <usb-device vendor-id="11914" />
     <!-- Standard USB Video Class (UVC) camera (class 0x0E = 14) -->
     <usb-device class="14" />
+    <!-- Composite IAD UVC camera (class 0xEF = 239, subclass 2, protocol 1) -->
+    <usb-device class="239" subclass="2" protocol="1" />
 </resources>

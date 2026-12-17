@@ -182,7 +182,7 @@ async def handle_frame(
             return CMD_ERR, str(exc).encode("ascii", errors="replace")[:40]
 
     if cmd == CMD_RENDER:
-        font_size = max(10, min(20, payload[0])) if payload else (14 if is_v5 else 16)
+        font_size = max(10, min(16 if is_v5 else 20, payload[0])) if payload else (14 if is_v5 else 16)
         if is_v5:
             blob = server.render_cached_bitmap(font_size=font_size, width=server.OLED_W, magic=server.OLED_MAGIC, min_h=32)
             print(f"[V5 RENDER] font={font_size}px -> OLEB {len(blob)}B")
@@ -224,6 +224,9 @@ def auto_find_esp32_port() -> str:
     for p in ports:
         if p.vid in (0x303A, 0x2E8A):  # Espressif (ESP32-C3/S3) or Raspberry Pi RP2040 native USB VID
             return p.device
+    for p in ports:
+        if p.vid in (0x1A86, 0x10C4):  # CH340 / CP2102 USB-UART bridge fallback
+            return p.device
     avail = ", ".join(f"{p.device}({p.description})" for p in ports) or "none"
     raise RuntimeError(f"No ESP32-C3/S3/RP2040 USB port found (available: {avail}). Pass --port explicitly.")
 
@@ -261,7 +264,8 @@ def parse_cdc_endpoints(cfg_desc: bytes) -> tuple[int, int, int, int]:
                     ep_out = ep_addr
         i += b_len
     if not ep_in or not ep_out:
-        # Fallback for ESP32-S3 Hardware USB-Serial/JTAG defaults
+        # Fallback for ESP32-C3/S3 Hardware USB-Serial/JTAG defaults (0x82/0x02)
+        print("[WARN] CDC descriptor missing bulk endpoints; falling back to 0x82/0x02", file=sys.stderr)
         return comm_if, data_if, 0x82, 0x02
     return comm_if, data_if, ep_in, ep_out
 
@@ -306,13 +310,16 @@ class TermuxUsbTransport:
 
         for iface in (self._comm_if, self._data_if):
             self._lib.libusb_detach_kernel_driver(self._handle, iface)
-            self._lib.libusb_claim_interface(self._handle, iface)
+            rc = self._lib.libusb_claim_interface(self._handle, iface)
+            if rc != 0:
+                raise OSError(f"libusb_claim_interface({iface}) failed: {rc}")
 
-        # CDC SET_CONTROL_LINE_STATE: assert DTR=1, RTS=1 so ESP32-S3 USB CDC transmits
+        # CDC SET_CONTROL_LINE_STATE: assert DTR=1, RTS=1 so ESP32-C3/S3 USB CDC transmits
         self._lib.libusb_control_transfer(self._handle, 0x21, 0x22, 0x0003, self._comm_if, None, 0, 1000)
         print(f"[TERMUX-USB] fd={fd} ready (if={self._comm_if}/{self._data_if}, IN=0x{self._ep_in:02x}, OUT=0x{self._ep_out:02x})")
 
     def read(self, n: int, timeout_ms: int = 1000) -> bytes:
+        zero_reads = 0
         while len(self._rx_buf) < n:
             pkt = (ctypes.c_ubyte * 4096)()
             transferred = ctypes.c_int(0)
@@ -320,10 +327,15 @@ class TermuxUsbTransport:
                 self._handle, self._ep_in, pkt, len(pkt), ctypes.byref(transferred), timeout_ms
             )
             if transferred.value > 0:
+                zero_reads = 0
                 self._rx_buf.extend(bytes(pkt[:transferred.value]))
             elif rc == -7:  # LIBUSB_ERROR_TIMEOUT
                 break
-            elif rc != 0:
+            elif rc == 0:
+                zero_reads += 1
+                if zero_reads >= 3:
+                    break
+            else:
                 raise OSError(f"libusb bulk IN error {rc}")
         out = bytes(self._rx_buf[:n])
         del self._rx_buf[:len(out)]
@@ -341,6 +353,8 @@ class TermuxUsbTransport:
             )
             if rc != 0:
                 raise OSError(f"libusb bulk OUT error {rc}")
+            if transferred.value <= 0:
+                raise OSError("libusb bulk OUT stalled (0 bytes transferred)")
             sent += transferred.value
 
     def close(self) -> None:
@@ -352,7 +366,13 @@ class TermuxUsbTransport:
             self._ctx = ctypes.c_void_p()
 
 
-async def serve_loop(transport: ByteTransport, *, mode: str = "v5", uvc_index: int = 0) -> None:
+async def serve_loop(
+    transport: ByteTransport,
+    *,
+    mode: str = "v5",
+    uvc_index: int = 0,
+    reconnect: Callable[[], ByteTransport] | None = None,
+) -> None:
     magic = FRAME_MAGIC_V5 if mode == "v5" else FRAME_MAGIC_V4
     font_path = server.resolve_font_path()
     print(f"[{mode.upper()} BRIDGE] Model={server.VLM_MODEL} | Mock={server.MOCK_MODE} | Font={font_path or 'MISSING_CJK_FONT!'}")
@@ -360,18 +380,40 @@ async def serve_loop(transport: ByteTransport, *, mode: str = "v5", uvc_index: i
         print("[WARN] No CJK font found; place a .ttf/.otf pixel font in pc_server/fonts/ to avoid garbled Chinese on OLED.")
     print(f"[{mode.upper()} BRIDGE] Listening for {magic.decode()} frames (Ctrl+C to stop)...")
     grabber = lambda hd: capture_uvc_jpeg(uvc_index, hd)
-    while True:
+    try:
+        while True:
+            try:
+                frame = read_frame(transport, idle_timeout_ms=500, magic=magic)
+                if frame is None:
+                    continue
+                cmd, payload = frame
+                resp_cmd, resp_payload = await handle_frame(cmd, payload, mode=mode, uvc_grabber=grabber)
+                transport.write(pack_frame(resp_cmd, resp_payload, magic=magic))
+            except (TimeoutError, ValueError) as exc:
+                print(f"[WARN] Frame dropped: {exc}")
+            except OSError as exc:
+                print(f"[WARN] USB disconnected: {exc}")
+                try:
+                    transport.close()
+                except Exception:
+                    pass
+                if reconnect is None:
+                    break
+                while True:
+                    await asyncio.sleep(2.0)
+                    try:
+                        transport = reconnect()
+                        print("[SERIAL] Reconnected.")
+                        break
+                    except Exception as rec_exc:
+                        print(f"[WARN] Waiting for USB reconnect ({rec_exc})...")
+            except KeyboardInterrupt:
+                break
+    finally:
         try:
-            frame = read_frame(transport, idle_timeout_ms=500, magic=magic)
-            if frame is None:
-                continue
-            cmd, payload = frame
-            resp_cmd, resp_payload = await handle_frame(cmd, payload, mode=mode, uvc_grabber=grabber)
-            transport.write(pack_frame(resp_cmd, resp_payload, magic=magic))
-        except (TimeoutError, ValueError) as exc:
-            print(f"[WARN] Frame dropped: {exc}")
-        except KeyboardInterrupt:
-            break
+            transport.close()
+        except Exception:
+            pass
 
 
 def main() -> None:
@@ -382,17 +424,16 @@ def main() -> None:
     parser.add_argument("--termux-fd", type=int, help="USB file descriptor passed by termux-usb -r -e")
     args = parser.parse_args()
 
+    reconnect_fn: Callable[[], ByteTransport] | None = None
     if args.termux_fd is not None:
         transport: ByteTransport = TermuxUsbTransport(args.termux_fd)
     else:
         port = args.port or auto_find_esp32_port()
         print(f"[SERIAL] Opening {port}...")
         transport = SerialTransport(port)
+        reconnect_fn = lambda: SerialTransport(args.port or auto_find_esp32_port())
 
-    try:
-        asyncio.run(serve_loop(transport, mode=args.mode, uvc_index=args.uvc_index))
-    finally:
-        transport.close()
+    asyncio.run(serve_loop(transport, mode=args.mode, uvc_index=args.uvc_index, reconnect=reconnect_fn))
 
 
 if __name__ == "__main__":
